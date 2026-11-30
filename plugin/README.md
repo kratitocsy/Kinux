@@ -29,8 +29,11 @@ In your project, run `/kinux-init` (it writes `kinux.json`), reconnect with `/mc
 | `/kinux-team` | A lead agent splits the circuit into regions and specialists write stronger checks for each |
 | `/kinux-villain` | Element-by-element attack on your checks, ranking the faults no check catches by harm |
 
-The viewer opens on `127.0.0.1` only (ports 7777, 7778 and 7779), behind a random token. Nothing is uploaded:
-the solvers run in Docker on your machine.
+**The live viewer opens by itself** the first time Kinux runs in a session: one page that shows the design you are
+working on, follows each run as it happens (score, faults, waveforms, and for KiCad designs the schematic,
+3D board and heat), and switches to the next run on its own. It is on `127.0.0.1` only (ports 7777, 7778 and
+7779), behind a random token. Turn the automatic opening off with `claude plugin configure kinux@kinux`
+(`open_viewer`). Nothing is uploaded: the solvers run in Docker on your machine.
 
 ## kinux.json
 

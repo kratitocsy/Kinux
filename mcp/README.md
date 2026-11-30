@@ -57,7 +57,10 @@ for example: "Run the four kinux-review subagents in parallel, then show me kinu
 
 ## What you see
 
-`kinux_open_viewer` returns a URL on 127.0.0.1. The page shows the run's log, its score, the KiCad
+`kinux_start_run` and `kinux_open_viewer` return `session_viewer_url`: one live page per server session that
+shows the design before any run, follows each run as it is written, and switches to the next run by itself
+(`viewer/app.mjs` `?follow=latest`, polling the server's `session.json`). The Claude Code plugin opens it in
+the browser on first use. `kinux_open_viewer` also returns a URL on 127.0.0.1 for one run. The page shows the run's log, its score, the KiCad
 schematic, PCB and 3D board with every part coloured by what the run found (click a part to select
 it everywhere), and the original design's waveforms. Nothing is uploaded; the page reads the run's
 own files, behind a random token in the URL.

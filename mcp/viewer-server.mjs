@@ -30,7 +30,9 @@ function inside(root, rel) {
 // KINUX_VIEWER_HOST and KINUX_VIEWER_PORT exist for running in a container: inside it the server must listen
 // on 0.0.0.0 and a fixed port so `docker run -p 127.0.0.1:<port>:<port>` can reach it. The link it hands out
 // still says 127.0.0.1, which is what the person's own browser uses. Unset, nothing changes.
-export async function startViewerServer({ runsDir, viewerRoot, port = Number(process.env.KINUX_VIEWER_PORT ?? 0), host = process.env.KINUX_VIEWER_HOST ?? '127.0.0.1', activity = null }) {
+// `session` (optional) describes what this server is watching and its newest run, served as session.json, so
+// one page (sessionUrl) can follow the person's work across runs: viewer/app.mjs ?follow=latest.
+export async function startViewerServer({ runsDir, viewerRoot, port = Number(process.env.KINUX_VIEWER_PORT ?? 0), host = process.env.KINUX_VIEWER_HOST ?? '127.0.0.1', activity = null, session = null }) {
   const token = randomBytes(18).toString('base64url');
   const runsRoot = resolve(runsDir);
   const viewRoot = resolve(viewerRoot);
@@ -43,8 +45,8 @@ export async function startViewerServer({ runsDir, viewerRoot, port = Number(pro
     const prefix = `/t/${token}/`;
     if (!path.startsWith(prefix)) return notFound();
     const rest = path.slice(prefix.length);
-    if (rest === 'activity.json' && activity) {
-      const body = Buffer.from(JSON.stringify(activity()));
+    if ((rest === 'activity.json' && activity) || (rest === 'session.json' && session)) {
+      const body = Buffer.from(JSON.stringify(rest === 'session.json' ? session() : activity()));
       res.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length, 'cache-control': 'no-store' });
       return res.end(req.method === 'HEAD' ? undefined : body);
     }
@@ -66,6 +68,7 @@ export async function startViewerServer({ runsDir, viewerRoot, port = Number(pro
   return {
     base,
     viewerUrl: runId => `${base}/viewer/index.html?run=${encodeURIComponent(`../runs/${runId}/events.jsonl`)}&layout=studio`,
+    sessionUrl: `${base}/viewer/index.html?follow=latest&layout=studio`,
     fileUrl: (runId, rel) => `${base}/runs/${runId}/${rel}`,
     close: () => new Promise(ok => server.close(() => ok())),
   };

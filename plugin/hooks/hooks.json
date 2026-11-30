@@ -1,0 +1,13 @@
+{
+  "description": "Open Kinux's live session viewer in the browser the first time a Kinux server is used in a session.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__plugin_kinux_.*__kinux_(start_run|open_viewer)",
+        "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/open-viewer.sh\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

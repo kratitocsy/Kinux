@@ -62,6 +62,10 @@ Each project needs a `kinux.json` naming its design and checks; `/kinux-init` wr
 
 After writing or changing `kinux.json`, reconnect the servers with `/mcp`.
 
+The first time Kinux runs in a session, **its live viewer opens in your browser by itself**. It shows the
+design Kinux is watching, follows each run as it happens, and switches to the next run on its own. To turn
+that off, run `claude plugin configure kinux@kinux` and set `open_viewer` to false.
+
 While the beta is private, `marketplace add` needs access to the Kinux repository on GitHub. Ask us for it.
 
 If you would rather not use the plugin, add the server by hand as in the next two sections.

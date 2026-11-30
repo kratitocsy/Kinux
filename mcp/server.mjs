@@ -42,7 +42,7 @@ import { createInterface } from 'node:readline';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, mkdtempSync, mkdirSync, appendFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -76,13 +76,13 @@ const OPTIONAL_RUN = { type: 'object', properties: { run_id: RUN_ID }, additiona
 
 export const TOOLS = [
   { name: 'kinux_doctor', description: 'Read-only probe of this machine: which solvers are installed and which test suites can run.', inputSchema: NO_ARGS },
-  { name: 'kinux_start_run', description: 'Start a mutation run on the design and checks this server was launched with: the baseline first, then every generated fault. Takes no arguments. Returns a run id, or a busy error if a run is already going.', inputSchema: NO_ARGS },
+  { name: 'kinux_start_run', description: 'Start a mutation run on the design and checks this server was launched with: the baseline first, then every generated fault. Takes no arguments. Returns a run id and session_viewer_url (a live page following every run of this session), or a busy error if a run is already going.', inputSchema: NO_ARGS },
   { name: 'kinux_get_status', description: 'State of a run: running, done, failed or cancelled, with the number of events written so far.', inputSchema: OPTIONAL_RUN },
   { name: 'kinux_wait_for_run', description: `Wait up to ${WAIT_CAP_SECONDS} seconds for a run to finish, then return its status. Never errors on timeout; call it again.`,
     inputSchema: { type: 'object', properties: { run_id: RUN_ID, seconds: { type: 'number', minimum: 0, maximum: WAIT_CAP_SECONDS } }, additionalProperties: false } },
   { name: 'kinux_get_findings', description: 'The result of a finished run: baseline, score with its interval and checkable fraction, cap, and the survivors (faults no check caught). While a run is going, only its state is returned.', inputSchema: OPTIONAL_RUN },
   { name: 'kinux_cancel_run', description: 'Stop a running run. A cancelled run has no score.', inputSchema: OPTIONAL_RUN },
-  { name: 'kinux_open_viewer', description: 'A local URL (127.0.0.1) where the person can watch and read a run: the log, the score, the KiCad schematic, PCB and 3D board with every part coloured by the run, and the waveforms. Give the URL to the person.', inputSchema: OPTIONAL_RUN },
+  { name: 'kinux_open_viewer', description: 'Local URLs (127.0.0.1) where the person can watch and read runs: the log, the score, the KiCad schematic, PCB and 3D board with every part coloured by the run, and the waveforms. session_viewer_url follows the whole session live (it works before the first run too); viewer_url shows one run. Give the session URL to the person.', inputSchema: OPTIONAL_RUN },
   { name: 'kinux_render', description: 'Render a finished run\'s 3D board with Blender, each part tinted by what the run found, for a report or a slide. Returns the image URL and a sidecar tracing it to the run. Needs Blender; takes seconds to a minute.', inputSchema: OPTIONAL_RUN },
 ];
 
@@ -317,7 +317,11 @@ export function createServer(opts, { log = () => {} } = {}) {
   // The local viewer server starts on first use (kinux_open_viewer, kinux_render).
   let viewerPromise = null;
   const getViewer = () => (viewerPromise ??= import('./viewer-server.mjs')
-    .then(m => m.startViewerServer({ runsDir, viewerRoot: join(ROOT, 'viewer'), activity: () => activity })));
+    .then(m => m.startViewerServer({ runsDir, viewerRoot: join(ROOT, 'viewer'), activity: () => activity, session })));
+  // What the live session page shows: the design this server watches, and its newest run.
+  const shown = f => (f ? (relative(process.cwd(), f).startsWith('..') ? basename(f) : relative(process.cwd(), f)) : null);
+  const session = () => ({ role: opts.role ?? 'builder', design: shown(opts.design), checks: shown(opts.checks),
+    latest: latest && runs.get(latest) ? { run_id: latest, state: runs.get(latest).state } : null });
 
   let reviewPromise = null;
   const getReview = () => (reviewPromise ??= (async () => {
@@ -494,7 +498,7 @@ export function createServer(opts, { log = () => {} } = {}) {
       });
     }),
 
-    kinux_start_run: () => {
+    kinux_start_run: async () => {
       const active = [...runs.values()].find(r => r.state === 'running');
       if (active) throw new ToolError('busy', `run ${active.id} is still running; wait for it or cancel it`, { run_id: active.id });
       const id = `r${randomBytes(4).toString('hex')}`;
@@ -524,7 +528,9 @@ export function createServer(opts, { log = () => {} } = {}) {
       });
       runs.set(id, run);
       latest = id;
-      return { run_id: id, state: 'running', design_hash: run.design_hash, checks_hash: run.checks_hash };
+      const v = await getViewer();
+      return { run_id: id, state: 'running', design_hash: run.design_hash, checks_hash: run.checks_hash, session_viewer_url: v.sessionUrl,
+        note: 'session_viewer_url is a live page that follows every run of this session; give it to the person once.' };
     },
 
     kinux_get_status: args => status(pick(args)),
@@ -568,10 +574,14 @@ export function createServer(opts, { log = () => {} } = {}) {
     },
 
     kinux_open_viewer: async args => {
-      const run = pick(args);
       const v = await getViewer();
-      return { run_id: run.id, state: run.state, viewer_url: v.viewerUrl(run.id), report_md_url: v.fileUrl(run.id, 'report.md'),
-        note: run.state === 'running' ? 'The run is still going: reload the page to see more of it.' : 'Local to this machine. The page reads the run\'s own files; nothing is uploaded.' };
+      if (!args?.run_id && !latest) {
+        return { session_viewer_url: v.sessionUrl, state: 'no_run',
+          note: 'No run yet. The page shows the design this server watches and follows the next run live. Give the URL to the person.' };
+      }
+      const run = pick(args);
+      return { run_id: run.id, state: run.state, viewer_url: v.viewerUrl(run.id), session_viewer_url: v.sessionUrl, report_md_url: v.fileUrl(run.id, 'report.md'),
+        note: 'session_viewer_url follows this session live, run after run; viewer_url shows this one run. Local to this machine; nothing is uploaded.' };
     },
 
     kinux_render: async args => {

@@ -559,3 +559,12 @@ svg.strip, svg.trace, svg.ci { display: block; width: 100%; }
 .kv-table tr:hover td { background: #121927; }
 .kv-table td:first-child { white-space: nowrap; color: #A9B3C4; }
 .kv-villain .kv-badge { background: #450A0A; color: #FCA5A5; box-shadow: 0 0 0 1px #F8717166; } .kv-villain .kv-name { color: #FCA5A5; }
+
+/* ?follow=latest (viewer/app.mjs followSession): what the page is watching, over the layout, never in it. */
+.session-banner {
+  position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 50;
+  max-width: min(920px, 92vw); padding: 6px 14px; border-radius: 999px;
+  background: rgba(12, 18, 26, .92); border: 1px solid #38BDF8; color: #d6ecff;
+  font: 12px/1.4 system-ui, sans-serif; pointer-events: none; text-align: center;
+}
+.session-banner:empty { display: none; }

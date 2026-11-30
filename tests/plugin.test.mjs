@@ -58,3 +58,32 @@ test('every MCP tool named in the plugin exists, on the server it is routed to',
   }
   assert.ok(seen > 10, `expected many tool references, saw ${seen}`);
 });
+
+test('open-viewer hook: opens the session page once per session and port, honours the off switch, ignores other URLs', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync: rd, existsSync, chmodSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const tmp = mkdtempSync(join(tmpdir(), 'kinux-hook-'));
+  try {
+    const bin = join(tmp, 'bin'); const log = join(tmp, 'opened.log');
+    (await import('node:fs')).mkdirSync(bin);
+    for (const name of ['xdg-open']) { writeFileSync(join(bin, name), `#!/bin/sh\necho "$1" >> "${log}"\n`); chmodSync(join(bin, name), 0o755); }
+    const url = 'http://127.0.0.1:7777/t/AbC_d-9/viewer/index.html?follow=latest&layout=studio';
+    const input = (session, u = url) => JSON.stringify({ session_id: session, tool_name: 'mcp__plugin_kinux_builder__kinux_start_run',
+      tool_response: [{ type: 'text', text: JSON.stringify({ run_id: 'r00000001', session_viewer_url: u }, null, 2) }] });
+    const run = (stdin, env = {}) => execFileSync('sh', [join(P, 'hooks/open-viewer.sh')], { input: stdin,
+      env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: join(tmp, 'data'), ...env } });
+    const opened = () => (existsSync(log) ? rd(log, 'utf8').trim().split('\n').filter(Boolean) : []);
+    run(input('s1'));
+    await new Promise(r => setTimeout(r, 300));
+    assert.deepEqual(opened(), [url]);
+    run(input('s1'));
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal(opened().length, 1, 'opened again in the same session');
+    run(input('s2', url.replace(':7777/', ':7778/')));
+    run(input('s3'), { CLAUDE_PLUGIN_OPTION_OPEN_VIEWER: 'false' });
+    run(input('s4', 'http://example.com/t/x/viewer/index.html?follow=latest'));
+    run('{"session_id":"s5","tool_response":"no url here"}');
+    await new Promise(r => setTimeout(r, 300));
+    assert.deepEqual(opened(), [url, url.replace(':7777/', ':7778/')]);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});

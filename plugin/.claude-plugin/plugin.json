@@ -1,7 +1,7 @@
 {
   "name": "kinux",
   "displayName": "Kinux",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Check electronics designs like a compiler checks code: Kinux runs your checks with real solvers (ngspice, CalculiX), injects faults to find what the checks miss, and opens a local viewer with the schematic, 3D board and waveforms.",
   "author": {
     "name": "Aryan Singh Sengar and Uday Charan Bollineni",
@@ -29,6 +29,12 @@
       "title": "Docker user (uid:gid)",
       "description": "Who the container runs as, so files Kinux writes into your project belong to you. On Linux, use the output of: echo $(id -u):$(id -g). On macOS and Windows the default is fine.",
       "default": "1000:1000"
+    },
+    "open_viewer": {
+      "type": "boolean",
+      "title": "Open the viewer automatically",
+      "description": "Open Kinux's live viewer in your browser the first time Kinux runs in a session. It is a page on 127.0.0.1 only.",
+      "default": true
     }
   },
   "network": {

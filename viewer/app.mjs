@@ -121,6 +121,7 @@ export async function bootstrap(root = document.getElementById('app')) {
     return mountEvents(root, embedded.events, { waveforms: embedded.waveforms || {} });
   }
   const params = new URLSearchParams(globalThis.location?.search || '');
+  if (params.get('follow') === 'latest') return followSession(root, params);
   const sse = params.get('sse');
   const runParam = params.get('run');
   const store = createStore();
@@ -152,4 +153,59 @@ export async function bootstrap(root = document.getElementById('app')) {
   }
   viewer.render();
   return viewer;
+}
+
+/**
+ * ?follow=latest: one page for a whole MCP session (mcp/viewer-server.mjs sessionUrl). It polls the server's
+ * session.json for the newest run, streams that run's events.jsonl as it grows, and switches to the next run
+ * when the agent starts one. Before the first run it says which design it is watching. Read-only, like the
+ * rest of the viewer: it only ever GETs files the server already serves.
+ */
+export async function followSession(root, params, { intervalMs = 1500 } = {}) {
+  const here = globalThis.location.href;
+  const sessionUrl = new URL('../session.json', here).href;
+  let runBase = null;
+  const artifactUrl = a => (runBase ? new URL(a.uri, runBase).href : null);
+  const viewer = createViewer(root, { artifactUrl, activityUrl: new URL('../activity.json', here).href, layout: params.get('layout') ?? 'studio' });
+  const banner = el('div', { class: 'session-banner', 'data-testid': 'session-banner' });
+  root.parentNode ? root.parentNode.insertBefore(banner, root) : root.prepend(banner);
+  let runId = null, store = null, unsubscribe = null, seen = 0, lastState = null;
+  const say = text => { banner.textContent = text; };
+
+  async function tick() {
+    let s;
+    try {
+      const r = await fetch(sessionUrl, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      s = await r.json();
+    } catch (err) { say(`Lost contact with Kinux (${err.message}). Is the MCP server still running?`); return; }
+    const watching = `${s.design ?? 'the design'}${s.checks ? ` with ${s.checks}` : ''}`;
+    if (!s.latest) { say(`Watching ${watching}. No run yet: ask your agent to run /kinux-check, and this page will follow it live.`); viewer.render(); return; }
+    if (s.latest.run_id !== runId) {
+      runId = s.latest.run_id; seen = 0; lastState = null;
+      runBase = new URL(`../runs/${runId}/events.jsonl`, here);
+      unsubscribe?.();
+      store = createStore();
+      viewer.setState(store.state);
+      unsubscribe = store.subscribe(st => viewer.setState(st));
+    }
+    if (s.latest.state === 'running' || s.latest.state !== lastState) {
+      try {
+        const r = await fetch(runBase, { cache: 'no-store' });
+        if (r.ok) {
+          const text = await r.text();
+          const complete = text.slice(0, text.lastIndexOf('\n') + 1);
+          const lines = complete.split('\n').filter(l => l.trim());
+          if (lines.length > seen) { store.pushAll(parseJSONL(lines.slice(seen).join('\n'))); seen = lines.length; }
+        }
+      } catch { /* the next tick tries again */ }
+      lastState = s.latest.state;
+    }
+    const what = { running: 'is running', done: 'is done', failed: 'failed', cancelled: 'was cancelled' }[s.latest.state] ?? s.latest.state;
+    say(`Watching ${watching}. Run ${runId} ${what}${s.latest.state === 'running' ? ` (${seen} events so far)` : ''}. This page follows every new run on its own.`);
+  }
+
+  await tick();
+  const timer = setInterval(tick, intervalMs);
+  return { viewer, stop: () => clearInterval(timer), tick };
 }

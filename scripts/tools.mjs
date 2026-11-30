@@ -51,6 +51,7 @@ export const SUITES = {
   'waveforms': ['ngspice'],
   'viewer-activity': [],
   'viewer-server': [],
+  'viewer-session': ['ngspice'],
   'viewer-heat': ['ngspice'],
   'examples': ['ngspice'],
   'thermal': ['ngspice'],
