@@ -355,7 +355,7 @@ The order is around one vertical slice, the arm. No phase is dropped.
 ## 12. Decisions for the owner
 
 1. **Approve the language order:** Python SDK first, surface language later.
-2. **Approve the open/proprietary split** (§8), and decide **D1, the licence**.
+2. **Approve the open/proprietary split** (§8), and decide **D1, the licence**. Decided 2026-11-30: open core, Apache-2.0 for formats, SDK and plugin, FSL-1.1-ALv2 for the engine ([LICENSING.md](../LICENSING.md)).
 3. **New dependencies:** build123d and python-control (both permissive); later Modelica/FMI tooling.
 4. **Customer validation:** who are the first 5 robotics teams to show the SWP to?
 5. **Antropi:** whether and when to contact them; this document lists the questions to ask.

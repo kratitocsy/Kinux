@@ -83,4 +83,6 @@ In parallel with these stages, a proof test: about 10 public KiCad boards with b
 
 ## License
 
-Not decided yet.
+Open core. The data formats, SDK, MCP plugin, examples and docs are **Apache-2.0**; the core engine is
+**FSL-1.1-ALv2** (source-available; each release becomes Apache-2.0 after two years). See
+[LICENSING.md](LICENSING.md) for which path is under which.

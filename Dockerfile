@@ -9,8 +9,9 @@
 # 24.04, KiCad 10 from the KiCad PPA, Node 22.23.5 from nodejs.org (checked against its published SHA-256).
 # The base image is pinned by digest so a rebuild cannot silently move them. `--doctor` prints what is inside.
 #
-# Behind a network that intercepts TLS, pass its CA for the build only (it is removed before the layer ends):
-#   docker build --secret id=extra_ca,src=/path/to/ca.crt -t kinux-mcp .
+# Behind a network that intercepts TLS, pass its CA for the build only (it is removed before the layer ends),
+# and the proxy as a build argument (Docker does not keep proxy build arguments in the image):
+#   docker build --secret id=extra_ca,src=/path/to/ca.crt --build-arg https_proxy=http://proxy:port -t kinux-mcp .
 
 FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
@@ -18,13 +19,15 @@ ARG NODE_VERSION=22.23.5
 ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive
 
-# The KiCad PPA, with its signing key written out rather than fetched from the Launchpad API.
-COPY docker/kicad-10.0-releases.sources /etc/apt/sources.list.d/kicad-10.0-releases.sources
+# The KiCad PPA, with its signing key written out rather than fetched from the Launchpad API. It is served
+# over HTTPS, so it is enabled only after ca-certificates is installed.
+COPY docker/kicad-10.0-releases.sources /tmp/kicad-10.0-releases.sources
 
 RUN --mount=type=secret,id=extra_ca,required=false set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl xz-utils; \
     if [ -s /run/secrets/extra_ca ]; then cp /run/secrets/extra_ca /usr/local/share/ca-certificates/kinux-build-extra.crt; update-ca-certificates; fi; \
+    mv /tmp/kicad-10.0-releases.sources /etc/apt/sources.list.d/; \
     apt-get update; \
     apt-get install -y --no-install-recommends ngspice calculix-ccx gmsh kicad kicad-symbols kicad-footprints; \
     case "${TARGETARCH:-amd64}" in \

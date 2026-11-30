@@ -3,6 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "description": "A workspace IDE for physical AI and hardware. Early stage: a mutation-testing engine, solver workers and a live viewer. See docs/STATUS.md.",
+  "license": "SEE LICENSE IN LICENSING.md",
   "type": "module",
   "scripts": {
     "test": "node scripts/test.mjs",

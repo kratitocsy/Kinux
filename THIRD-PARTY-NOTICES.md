@@ -33,7 +33,7 @@ built with a bundler, Kinux is dependency-free ESM, and Kinux's verdict rules
 | `workers/pcb/erc-drc-report.mjs` | `src/kicad/report.ts` | Ported to ESM; results mapped to Kinux verdicts, with the KiCad version gate Kinux needs |
 | `workers/pcb/fixtures/reports/erc-clean.json`, `erc-unconnected-pin.json`, `drc-clean.json` | `test/fixtures/reports/` | Copied verbatim, unmodified. Real `kicad-cli` output, self-reporting `kicad_version` 10.0.4 |
 
-Kinux's own licence is not yet decided. Note that Apache-2.0 code can be
+Kinux is open core: Apache-2.0 for the data formats, SDK, MCP plugin, examples and docs, FSL-1.1-ALv2 for the core engine ([LICENSING.md](LICENSING.md)). The Copperhead-derived files listed above stay under Apache-2.0 wherever they sit. Note that Apache-2.0 code can be
 combined with MIT, BSD, Apache-2.0 and GPLv3, but **not** GPLv2. Taking this
 code therefore rules out a GPLv2 Kinux.
 

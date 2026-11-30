@@ -295,4 +295,4 @@ That is about 4–5 weeks of work, shortened by running W3–W5 in parallel.
 1. **A container registry for the pinned image.** Which registry, and who can publish to it?
 2. **CI runners.** Which runners for x86-64-v4 and arm64? GitHub-hosted arm64 runners are an option.
 3. **Signing-key custody.** A local key for now; Sigstore later.
-4. **D1, the licence.** Needed before any receipt or package leaves this repository.
+4. **D1, the licence.** Decided 2026-11-30: open core, Apache-2.0 formats/SDK/plugin, FSL-1.1-ALv2 engine ([LICENSING.md](../LICENSING.md)).

@@ -131,4 +131,4 @@ If you find a way past a sanitizer, please report it privately to the repository
 
 ## 9. Licence
 
-The project has no licence yet, and it already contains Apache-2.0 code (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). That is a decision for the maintainers (ROADMAP D1). Until it is made, there is no contributor agreement, and you keep the rights to your work.
+Decided (D1, 2026-11-30): open core. The data formats, SDK, MCP plugin, examples and docs are Apache-2.0; the core engine is FSL-1.1-ALv2. [LICENSING.md](LICENSING.md) maps every path. Contributions are accepted under the licence of the path they change; a contributor agreement will be added before outside contributions to the FSL parts are accepted. Code copied from elsewhere keeps its own licence (rule 11).
