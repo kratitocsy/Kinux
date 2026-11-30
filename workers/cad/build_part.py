@@ -116,6 +116,7 @@ def main():
         "centre_of_volume_mm": [com.X, com.Y, com.Z],
         "topology": {"solids": len(solids), "faces": len(part.faces()), "edges": len(part.edges())},
         "faces_available": sorted(planes.keys()),
+        "planes": {k: {"origin": [o.X, o.Y, o.Z], "normal": [n.X, n.Y, n.Z]} for k, (o, n, _x) in planes.items()},
         "webs": web,
         "files": {"step": "part.step", "glb": "part.glb", "stl": "part.stl"},
         "sha256": {"step_normalized": sha(f"{out}/part.step", True), "glb": sha(f"{out}/part.glb"), "stl": sha(f"{out}/part.stl")},
@@ -159,6 +160,18 @@ def base_shape(bd, base):
         floor = bd.Box(w, a, t, align=(bd.Align.CENTER, bd.Align.MIN, bd.Align.MIN))
         wall = bd.Pos(0, a - t, 0) * bd.Box(w, t, b, align=(bd.Align.CENTER, bd.Align.MIN, bd.Align.MIN))
         solid = floor + wall
+        ir = base.get("inner_radius")
+        if ir is not None:
+            # The inside corner where floor meets wall. A sharp one concentrates stress without limit (and cracks);
+            # machined and bent brackets have a radius here.
+            ir = num(ir, "base.inner_radius", MIN_MM, min(a - t, b - t))
+            inner = [e for e in solid.edges() if e.geom_type == bd.GeomType.LINE and abs(e.center().Y - (a - t)) < 1e-6 and abs(e.center().Z - t) < 1e-6]
+            if len(inner) != 1:
+                raise SpecError("bad_base", "could not find the bracket's inside corner")
+            try:
+                solid = solid.fillet(ir, inner)
+            except Exception as e:  # noqa: BLE001
+                raise SpecError("fillet_too_large", f"base.inner_radius {ir:g} mm does not fit") from e
         planes = {
             "base": (V(0, (a - t) / 2, t), V(0, 0, 1), V(1, 0, 0)),
             "bottom": (V(0, a / 2, 0), V(0, 0, -1), V(1, 0, 0)),

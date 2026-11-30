@@ -7,11 +7,12 @@ the waveforms.
 
 **What it does today:**
 - **Design a part from a description** (`/kinux-make`): brackets, plates and mounts. The agent designs it,
-  Kinux builds it with a real CAD kernel (build123d), checks mass and size against your requirements, and
+  Kinux builds it with a real CAD kernel (build123d), checks mass, size, wall thickness and strength under
+  your load case (CalculiX, validated against beam theory) against your requirements, and
   you watch each version in 3D. Out come STEP (for a CNC shop) and STL files.
 - **Check circuits** in SPICE (`.cir`) or KiCad (`.kicad_sch`), simulated with ngspice; board heat with CalculiX.
 
-**Not yet:** strength and machinability checks for parts, new circuit boards, robot arms. Those are next.
+**Not yet:** machinability checks for parts, fatigue and buckling, new circuit boards, robot arms. Those are next.
 
 **What it is not:** a certification. It is a pre-check that tells you what your checks catch and what they
 miss. A check it could not run is reported as NOT_CHECKED, never as a pass.

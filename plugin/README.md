@@ -4,9 +4,10 @@ Kinux designs and checks hardware the way a compiler checks code. This plugin co
 four MCP servers (part, builder, team, villain), the specialist agents, and commands to run them.
 
 **Today:** design mechanical parts from a description (`/kinux-make`: brackets, plates, mounts, built with a real CAD
-kernel, checked against your mass and size requirements, STEP and STL out), and check circuits as SPICE netlists
+kernel, checked against your mass, size and wall-thickness requirements and for strength under your load
+case with CalculiX, STEP and STL out), and check circuits as SPICE netlists
 (`.cir`) or KiCad schematics (`.kicad_sch`) with ngspice.
-**Next:** strength and machinability checks for parts, new circuit boards from a description, robot arms.
+**Next:** machinability checks for parts, new circuit boards from a description, robot arms.
 
 ## Install
 

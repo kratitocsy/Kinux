@@ -130,5 +130,12 @@ async function partSmoke() {
     const sess = await (await fetch(`${base}/session.json`)).json();
     assert.equal(sess.part?.history?.length, 1);
     ok('part role: session shows the part; GLB and STEP served to the host');
+    const cant = await pcall('kinux_start_part', { name: 'smoke cantilever', material: 'al6061_t6', requirements: [{ id: 'd', quantity: 'max_deflection_mm', op: '<=', value: 2 }],
+      load_case: { fixed: ['left'], loads: [{ face: 'right', force_n: [0, 0, -50] }] } });
+    const cv = await pcall('kinux_propose_part', { part_id: cant.part_id, geometry: { base: { type: 'plate', size: [100, 20, 5] } } });
+    const beam = 50 * 100 ** 3 / (3 * 68900 * (20 * 125 / 12));
+    assert.ok(cv.strength && !cv.strength.error, JSON.stringify(cv.strength));
+    assert.ok(Math.abs(cv.strength.max_deflection_mm - beam) / beam < 0.03, `deflection ${cv.strength.max_deflection_mm} vs beam ${beam}`);
+    ok(`part role: strength in the container (Gmsh + CalculiX): cantilever tip ${cv.strength.max_deflection_mm.toFixed(3)} mm vs beam theory ${beam.toFixed(3)} mm`);
   } finally { pc.stdin.end(); pc.kill(); rmSync(pwork, { recursive: true, force: true }); }
 }

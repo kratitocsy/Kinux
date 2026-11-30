@@ -41,6 +41,7 @@ export const SUITES = {
   'mcp-config': [],
   'plugin': [],
   'part': [],            // kernel tests skip themselves when build123d is missing
+  'part-fea': [],        // solver tests skip themselves without build123d, gmsh or ccx
   'ngspice-compat': ['ngspice'],
   'netlist-scope': ['ngspice'],
   'engine-parallel': ['ngspice'],

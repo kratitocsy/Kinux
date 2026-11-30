@@ -196,17 +196,17 @@ export const PART_CONTRACT = [
   'You design a mechanical part from the person\'s description, in Kinux\'s part grammar (read kinux_part_brief first). Kinux builds every version with a real geometry kernel (build123d) and judges it; you never state a measurement or a verdict yourself.',
   'Ask for what is missing (purpose, loads, size limits, material, how it will be made), then start the part ONCE with the person\'s requirements (kinux_start_part). Requirements are fixed for that part: never loosen one to make a version pass. If the person changes what they need, start a new part and say so.',
   'When a version fails or does not build, change the geometry and propose again, saying in note what you changed and why. Stop when every requirement passes, or after 8 versions, and report honestly what still fails. ERROR and NOT_CHECKED are never a pass.',
-  'Mass comes from the kernel\'s volume times a typical material density: say so, with the source. Strength under load and machinability are NOT checked yet: say that too. The person watches each version in the viewer (kinux_open_viewer).',
+  'Mass comes from the kernel\'s volume times a typical material density: say so, with the source. Strength is checked only under the load case given at the start (linear elastic, two meshes; unconverged is NOT_CHECKED): ask how the part is mounted and loaded, and say it is not fatigue, buckling or contact. Machinability is NOT checked yet. The person watches each version in the viewer (kinux_open_viewer).',
 ].join('\n');
 
 const PART_ID = { type: 'string', pattern: '^p[0-9a-f]{8}$' };
 export const PART_TOOLS = [
   { name: 'kinux_part_brief', description: 'The part grammar (bases, features, faces, coordinates), the materials with their densities and sources, the quantities a requirement can measure, what is not checked yet, and a worked example. Read it before designing.', inputSchema: NO_ARGS },
-  { name: 'kinux_start_part', description: 'Start a part with the person\'s requirements, which are then FIXED for it. requirements: [{ id, quantity (mass_kg | volume_mm3 | size_x_mm | size_y_mm | size_z_mm), op (<= | >= | between), value (number, or [low, high] for between) }]. Kinux adds min_web (cuts may not overlap or leave a wall thinner than min_web_mm: 1.5 mm machined metal, 2 mm PLA by default). Returns the part id.',
+  { name: 'kinux_start_part', description: 'Start a part with the person\'s requirements, which are then FIXED for it. requirements: [{ id, quantity (mass_kg | volume_mm3 | size_x_mm | size_y_mm | size_z_mm | max_stress_mpa | safety_factor | max_deflection_mm), op (<= | >= | between), value (number, or [low, high] for between) }]. Strength quantities need load_case { fixed: [faces], loads: [{ face, force_n: [fx, fy, fz] }] } (see the brief). Kinux adds min_web (cuts may not overlap or leave a wall thinner than min_web_mm: 1.5 mm machined metal, 2 mm PLA by default). Returns the part id.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       name: { type: 'string', maxLength: 100 }, purpose: { type: 'string', maxLength: 1000 },
       material: { type: 'string', enum: ['al6061_t6', 'al7075_t6', 'steel_1018', 'stainless_304', 'pla'] },
-      requirements: { type: 'array', 'x-kinux-structured': true }, min_web_mm: { type: 'number', minimum: 0.3, maximum: 50 } } } },
+      requirements: { type: 'array', 'x-kinux-structured': true }, min_web_mm: { type: 'number', minimum: 0.3, maximum: 50 }, load_case: { type: 'object', 'x-kinux-structured': true } } } },
   { name: 'kinux_propose_part', description: 'Propose one version of the part: geometry = { base, features } in the part grammar, and a note saying what changed and why. Kinux builds it (a few seconds), measures it and judges every requirement: PASS, FAIL, NOT_CHECKED or ERROR (with the kernel\'s reason). The version appears in the viewer.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       part_id: PART_ID, geometry: { type: 'object', 'x-kinux-structured': true }, note: { type: 'string', maxLength: 500 } } } },

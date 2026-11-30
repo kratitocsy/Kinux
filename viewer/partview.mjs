@@ -9,7 +9,7 @@ let stage = null;        // { url, root, dispose } for the GLB on screen; kept a
 let picked = null;       // { part_id, version } the person clicked, or null to follow the newest
 
 const fmtMass = kg => (kg >= 1 ? `${kg.toFixed(3)} kg` : `${(kg * 1000).toFixed(1)} g`);
-const fmtNum = (x, unit) => (typeof x !== 'number' ? '—' : `${Math.abs(x) >= 1000 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(2)}${unit ? ` ${unit}` : ''}`);
+const fmtNum = (x, unit) => (typeof x !== 'number' ? '—' : `${Math.abs(x) >= 1000 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : Math.abs(x) >= 1 ? x.toFixed(2) : x.toFixed(3)}${unit ? ` ${unit}` : ''}`);
 // Mass limits arrive in kg from the engine ("<= 0.06 kg"); show them in the same unit as the measurement.
 const massLimit = limit => limit.replace(/(-?\d+(?:\.\d+)?)(?= \.\.| kg)/g, n => fmtMass(Number(n)).replace(/ (g|kg)$/, '')).replace(/ kg$/, Number(limit.match(/-?\d+(?:\.\d+)?/)?.[0]) >= 1 ? ' kg' : ' g');
 const tone = v => (v === 'PASS' ? 'good' : v === 'FAIL' || v === 'ERROR' ? 'bad' : 'warn');
@@ -107,8 +107,14 @@ export function renderPartPage(part, { base, rerender }) {
     el('h3', { text: 'Requirements (fixed for this part)' }),
     el('ul', { class: 'pv-reqs', 'data-testid': 'part-requirements' }, (part.requirements ?? []).map(r =>
       el('li', { text: r.builtin ? `${r.id}: cuts may not overlap; thinnest wall >= ${r.value} mm (built in)` : `${r.id}: ${r.quantity} ${r.op === 'between' ? `between ${r.value[0]} and ${r.value[1]}` : `${r.op} ${r.value}`}` }))),
+    el('h3', { text: 'Load case (fixed for this part)' }),
+    part.load_case
+      ? el('ul', { class: 'pv-reqs', 'data-testid': 'part-load-case' }, [
+        el('li', { text: `Clamped: ${part.load_case.fixed.join(', ')}` }),
+        ...part.load_case.loads.map(l => el('li', { text: `${Math.hypot(...l.force_n).toFixed(1)} N on ${l.face} (${l.force_n.map(x => x.toFixed(1)).join(', ')})` }))])
+      : el('p', { class: 'pv-muted', text: 'None: strength is not checked for this part.' }),
     el('h3', { text: 'Not checked yet' }),
-    el('p', { class: 'pv-muted', text: 'Strength under load, machinability, fits and tolerances.' }),
+    el('p', { class: 'pv-muted', text: `${part.load_case ? '' : 'Strength under load, '}machinability, fits and tolerances; fatigue, buckling and contact.` }),
   ]);
 
   const middle = el('section', { class: 'pv-col pv-mid' }, shownV?.state === 'built'
@@ -133,7 +139,7 @@ export function renderPartPage(part, { base, rerender }) {
       el('td', { text: v.measured === undefined ? '—' : v.quantity === 'mass_kg' ? fmtMass(v.measured) : fmtNum(v.measured, v.unit) }),
       el('td', { text: v.quantity === 'mass_kg' ? massLimit(v.limit) : v.limit }),
       el('td', {}, [chip(v.verdict)]),
-    ]), v.detail ? el('tr', { class: 'pv-detail' }, [el('td', { colspan: '4', 'data-testid': `part-detail-${v.id}`, text: v.detail })]) : null].filter(Boolean))),
+    ]), v.detail ? el('tr', { class: `pv-detail tone-${tone(v.verdict)}` }, [el('td', { colspan: '4', 'data-testid': `part-detail-${v.id}`, text: v.detail })]) : null].filter(Boolean))),
   ]) : null;
 
   const versions = el('ol', { class: 'pv-versions', 'data-testid': 'part-versions' }, history.slice().reverse().map(v =>
@@ -148,6 +154,17 @@ export function renderPartPage(part, { base, rerender }) {
   const right = el('section', { class: 'pv-col pv-right' }, [
     el('h3', { text: shownV ? `Version ${shownV.version}${followingLatest ? ' (newest)' : ''}` : 'Versions' }),
     verdicts,
+    shownV?.strength ? el('div', { class: 'pv-strength', 'data-testid': 'part-strength' }, shownV.strength.error
+      ? [el('h3', { text: 'Strength' }), el('p', { class: 'pv-muted', text: `Not run: ${shownV.strength.error}` })]
+      : [el('h3', { text: 'Strength (CalculiX)' }),
+        el('div', { class: 'pv-kv' }, [
+          el('span', { text: 'Peak stress' }), el('b', { text: `${shownV.strength.max_von_mises_mpa.toFixed(1)} MPa${shownV.strength.stress_converged ? '' : ' (not converged)'}` }),
+          el('span', { text: 'Safety factor' }), el('b', { text: `${shownV.strength.safety_factor.toFixed(1)} on yield` }),
+          el('span', { text: 'Largest deflection' }), el('b', { text: `${shownV.strength.max_deflection_mm.toFixed(3)} mm${shownV.strength.deflection_converged ? '' : ' (not converged)'}` }),
+          el('span', { text: 'Meshes agree' }), el('b', { text: `stress ${(shownV.strength.stress_change * 100).toFixed(1)} %, deflection ${(shownV.strength.deflection_change * 100).toFixed(1)} %` }),
+          el('span', { text: 'Mesh' }), el('b', { text: `${shownV.strength.nodes.toLocaleString()} nodes` }),
+        ]),
+        el('p', { class: 'pv-muted', text: (shownV.strength.notes ?? []).join(' ') })]) : null,
     shownV?.note ? el('p', { class: 'pv-text', text: `Agent's note: ${shownV.note}` }) : null,
     el('h3', { text: 'History' }),
     versions,

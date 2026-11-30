@@ -600,4 +600,9 @@ svg.strip, svg.trace, svg.ci { display: block; width: 100%; }
 .pv-verdicts .kv-tag, .pv-ver .kv-tag { white-space: nowrap; }
 .pv-verdicts td { white-space: nowrap; }
 .pv-page { padding-bottom: 52px; }
-.pv-verdicts tr.pv-detail td { white-space: normal; font-size: 11px; color: #ffb4b4; padding-top: 0; max-width: 300px; word-break: break-word; }
+.pv-verdicts tr.pv-detail td { white-space: normal; font-size: 11px; color: #9fb3c8; padding-top: 0; max-width: 300px; word-break: break-word; }
+.pv-kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; margin-bottom: 6px; }
+.pv-kv span { color: #8ea2b8; }
+.pv-strength .pv-muted { font-size: 11px; }
+
+.pv-verdicts tr.pv-detail.tone-bad td { color: #ffb4b4; }
