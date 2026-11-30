@@ -96,8 +96,39 @@ try {
   const bare = await fetch(`http://127.0.0.1:${PORT}/viewer/index.html`);
   assert.equal(bare.status, 404, 'viewer reachable without its token');
   ok('viewer: opens from the host through 127.0.0.1, run files served, 404 without the token');
+  await partSmoke();
   console.log('\nsmoke test passed');
 } finally {
   child.stdin.end(); child.kill();
   rmSync(work, { recursive: true, force: true });
+}
+
+// 5. The part role: describe -> build in the container's CAD kernel -> judged -> files served to the host.
+async function partSmoke() {
+  const pwork = mkdtempSync(join(tmpdir(), 'kinux-smoke-part-'));
+  const pc = spawn('docker', ['run', '-i', '--rm', '--user', user, '-v', `${pwork}:/work`,
+    '-e', 'KINUX_VIEWER_PORT=7798', '-p', '127.0.0.1:7798:7798', IMAGE, '--role', 'part', '--runs-dir', '.kinux/runs-part'],
+  { stdio: ['pipe', 'pipe', 'inherit'] });
+  let pbuf = ''; let pn = 1; const pw = new Map();
+  pc.stdout.on('data', d => { pbuf += d; let i; while ((i = pbuf.indexOf('\n')) >= 0) { const l = pbuf.slice(0, i); pbuf = pbuf.slice(i + 1); if (!l.trim()) continue; const m = JSON.parse(l); if (pw.has(m.id)) { pw.get(m.id)(m); pw.delete(m.id); } } });
+  const prpc = (method, params) => new Promise(r => { const id = pn++; pw.set(id, r); pc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`); });
+  const pcall = async (name, args = {}) => { const m = await prpc('tools/call', { name, arguments: args }); assert.ok(!m.result?.isError, `${name}: ${m.result?.content?.[0]?.text}`); return m.result.structuredContent; };
+  try {
+    await prpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'docker-smoke', version: '0' } });
+    const brief = await pcall('kinux_part_brief');
+    const part = await pcall('kinux_start_part', { name: 'smoke bracket', material: 'al6061_t6', requirements: [{ id: 'weight', quantity: 'mass_kg', op: '<=', value: 0.08 }] });
+    const v = await pcall('kinux_propose_part', { part_id: part.part_id, geometry: brief.example, note: 'smoke' });
+    assert.equal(v.state, 'built', JSON.stringify(v.error));
+    assert.equal(v.verdicts[0].verdict, 'PASS');
+    ok(`part role: built the brief's example in the container (${(v.mass_kg * 1000).toFixed(1)} g, ${v.size_mm.map(x => x.toFixed(1)).join(' x ')} mm), weight PASS`);
+    const ov = await pcall('kinux_open_viewer');
+    const base = ov.session_viewer_url.replace(/\/viewer\/.*/, '');
+    for (const f of ['part.glb', 'part.step']) {
+      const r = await fetch(`${base}/parts/${part.part_id}/v1/${f}`);
+      assert.equal(r.status, 200, `${f} returned ${r.status}`);
+    }
+    const sess = await (await fetch(`${base}/session.json`)).json();
+    assert.equal(sess.part?.history?.length, 1);
+    ok('part role: session shows the part; GLB and STEP served to the host');
+  } finally { pc.stdin.end(); pc.kill(); rmSync(pwork, { recursive: true, force: true }); }
 }

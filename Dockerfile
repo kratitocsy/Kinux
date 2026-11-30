@@ -6,8 +6,8 @@
 #       --design board.kicad_sch --checks checks.md
 #
 # Tool versions are the ones Kinux's tests run against: ngspice 42, CalculiX 2.21 and Gmsh 4.12.1 from Ubuntu
-# 24.04, KiCad 10 from the KiCad PPA, Node 22.23.5 from nodejs.org (checked against its published SHA-256), and the
-# npm packages pinned in package-lock.json.
+# 24.04, KiCad 10 from the KiCad PPA, Node 22.23.5 from nodejs.org (checked against its published SHA-256), the
+# npm packages pinned in package-lock.json, and build123d 0.13.0 with its packages pinned in docker/requirements-cad.txt.
 # The base image is pinned by digest so a rebuild cannot silently move them. `--doctor` prints what is inside.
 #
 # Behind a network that intercepts TLS, pass its CA for the build only (it is removed before the layer ends),
@@ -30,7 +30,7 @@ RUN --mount=type=secret,id=extra_ca,required=false set -eu; \
     if [ -s /run/secrets/extra_ca ]; then cp /run/secrets/extra_ca /usr/local/share/ca-certificates/kinux-build-extra.crt; update-ca-certificates; fi; \
     mv /tmp/kicad-10.0-releases.sources /etc/apt/sources.list.d/; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ngspice calculix-ccx gmsh kicad kicad-symbols kicad-footprints; \
+    apt-get install -y --no-install-recommends ngspice calculix-ccx gmsh kicad kicad-symbols kicad-footprints python3 python3-venv; \
     case "${TARGETARCH:-amd64}" in \
       amd64) arch=x64;   sum=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8 ;; \
       arm64) arch=arm64; sum=2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09 ;; \
@@ -53,6 +53,15 @@ RUN --mount=type=secret,id=extra_ca,required=false set -eu; \
     if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     /opt/node/bin/npm ci --ignore-scripts --no-audit --no-fund; \
     rm -rf /opt/node/lib/node_modules/npm /opt/node/bin/npm /opt/node/bin/npx /opt/node/bin/corepack /opt/node/lib/node_modules/corepack /root/.npm
+# The part worker's CAD kernel (build123d on OpenCascade), in its own virtualenv, every package pinned.
+COPY docker/requirements-cad.txt /opt/kinux-cad-requirements.txt
+RUN --mount=type=secret,id=extra_ca,required=false set -eu; \
+    if [ -s /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
+    python3 -m venv /opt/kinux-cad; \
+    /opt/kinux-cad/bin/pip install --no-cache-dir --no-deps -r /opt/kinux-cad-requirements.txt; \
+    /opt/kinux-cad/bin/python -I -c "import build123d; print('build123d', build123d.__version__)"
+ENV KINUX_PYTHON=/opt/kinux-cad/bin/python
+
 COPY . .
 
 # Inside a container the viewer must listen on all interfaces; publish it to your own machine only:

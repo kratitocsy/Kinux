@@ -40,6 +40,7 @@ export const SUITES = {
   'mcp': ['ngspice', 'kicad-cli'],
   'mcp-config': [],
   'plugin': [],
+  'part': [],            // kernel tests skip themselves when build123d is missing
   'ngspice-compat': ['ngspice'],
   'netlist-scope': ['ngspice'],
   'engine-parallel': ['ngspice'],
