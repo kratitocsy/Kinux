@@ -18,6 +18,13 @@ Node 22.13 or later and ngspice. For KiCad designs, `kicad-cli` 8 or later (10 i
 KiCad's 3D models (`kicad-packages3d`) for part bodies in the 3D view, Blender and `python3-numpy`
 for renders. Check with `npm run doctor`.
 
+## The Claude Code plugin
+
+The simplest way in: `claude plugin marketplace add kratitocsy/kinux`, then `claude plugin install kinux@kinux`.
+It runs the Docker image (see the `Dockerfile` and `docs/BETA.md`) with each project's `kinux.json`, which
+holds the flags below without the `--`: `{ "design": "board.kicad_sch", "checks": "checks.md", "sidecar": ... }`.
+Paths in it are relative to the file; flags on the command line override it; it cannot set the role.
+
 ## Add the servers
 
 From the project that holds your design (paths are examples):

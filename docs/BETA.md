@@ -39,7 +39,34 @@ Check it:
 docker run --rm kinux-mcp --doctor
 ```
 
-## 2. Try the example (5 minutes)
+## 2. Install the Claude Code plugin
+
+```bash
+claude plugin marketplace add kratitocsy/kinux
+```
+
+```bash
+claude plugin install kinux@kinux
+```
+
+On Linux, set the Docker user so the files Kinux writes belong to you: run
+`claude plugin configure kinux@kinux` and enter the output of `echo $(id -u):$(id -g)`.
+
+The plugin adds three MCP servers (builder, team and villain, with viewers on ports 7777, 7778 and 7779),
+the specialist agents, and four commands: `/kinux-init`, `/kinux-check`, `/kinux-team` and `/kinux-villain`.
+Each project needs a `kinux.json` naming its design and checks; `/kinux-init` writes it for you:
+
+```json
+{ "design": "phase-leg-support.cir", "checks": "checks-weak.md" }
+```
+
+After writing or changing `kinux.json`, reconnect the servers with `/mcp`.
+
+While the beta is private, `marketplace add` needs access to the Kinux repository on GitHub. Ask us for it.
+
+If you would rather not use the plugin, add the server by hand as in the next two sections.
+
+## Try the example by hand (5 minutes)
 
 We send a small example with the image: three support networks around one switch of a 48 V motor
 inverter, and two check suites, a weak one and a thorough one. In the folder that holds it:
@@ -55,7 +82,7 @@ Start Claude Code in that folder and ask:
 Then switch `checks-weak.md` to `checks-thorough.md` in the command above and ask again: the score goes
 up, because the thorough suite catches faults the weak one misses.
 
-## 3. Use it on your own design
+## Use it on your own design by hand
 
 ```bash
 claude mcp add kinux -- docker run -i --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -p 127.0.0.1:7777:7777 kinux-mcp --design hardware/board.kicad_sch --checks checks.md --sidecar kinux.sidecar.json --model-dir models --runs-dir .kinux/runs
@@ -70,7 +97,7 @@ claude mcp add kinux -- docker run -i --rm --user "$(id -u):$(id -g)" -v "$PWD":
 
 The full list of options and roles is in [`mcp/README.md`](../mcp/README.md).
 
-## 4. More roles
+## More roles, by hand
 
 Each role is its own server. Give each its own port, so two can run at once:
 

@@ -38,6 +38,8 @@ export const SUITES = {
   'ngspice-frequency': ['ngspice'],
   'no-model-in-verdict': [],
   'mcp': ['ngspice', 'kicad-cli'],
+  'mcp-config': [],
+  'plugin': [],
   'ngspice-compat': ['ngspice'],
   'netlist-scope': ['ngspice'],
   'engine-parallel': ['ngspice'],

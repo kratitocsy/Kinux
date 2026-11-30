@@ -1,0 +1,15 @@
+{
+  "name": "kinux",
+  "owner": {
+    "name": "Aryan Singh Sengar and Uday Charan Bollineni",
+    "email": "kiarase2288@gmail.com"
+  },
+  "description": "Kinux: the development environment for physical machines. Verification for electronics today, robots next.",
+  "plugins": [
+    {
+      "name": "kinux",
+      "source": "./plugin",
+      "description": "Check electronics designs like a compiler checks code: real solvers, injected faults, and a local viewer."
+    }
+  ]
+}

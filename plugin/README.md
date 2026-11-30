@@ -1,0 +1,47 @@
+# Kinux plugin for Claude Code
+
+Kinux checks electronics designs the way a compiler checks code. This plugin connects Claude Code to Kinux:
+three MCP servers (builder, team, villain), the specialist agents, and commands to run them.
+
+**Today:** circuits as SPICE netlists (`.cir`) or KiCad schematics (`.kicad_sch`), simulated with ngspice.
+**Next:** mechanical parts and robot arms.
+
+## Install
+
+1. Install Docker, and load the Kinux image you were sent: `docker load -i kinux-mcp.tar`.
+2. In Claude Code:
+
+   ```
+   claude plugin marketplace add kratitocsy/kinux
+   claude plugin install kinux@kinux
+   ```
+
+3. On Linux, set the Docker user so Kinux's files belong to you:
+   `claude plugin configure kinux@kinux`, and set it to the output of `echo $(id -u):$(id -g)`.
+
+## Use
+
+In your project, run `/kinux-init` (it writes `kinux.json`), reconnect with `/mcp`, then:
+
+| Command | What it does |
+|---|---|
+| `/kinux-check` | Runs your checks against injected faults: the score, what was missed, and the viewer link |
+| `/kinux-team` | A lead agent splits the circuit into regions and specialists write stronger checks for each |
+| `/kinux-villain` | Element-by-element attack on your checks, ranking the faults no check catches by harm |
+
+The viewer opens on `127.0.0.1` only (ports 7777, 7778 and 7779), behind a random token. Nothing is uploaded:
+the solvers run in Docker on your machine.
+
+## kinux.json
+
+```json
+{ "design": "hardware/board.kicad_sch", "checks": "checks.md", "sidecar": "kinux.sidecar.json", "model-dir": "models" }
+```
+
+Paths are relative to the project. A check Kinux could not run is NOT_CHECKED, never a pass. Kinux is a
+pre-check that tells you what your checks catch and miss, not a certification.
+
+## Licence
+
+This plugin is Apache-2.0. The Kinux engine inside the Docker image is FSL-1.1-ALv2. See LICENSING.md in the
+Kinux repository.

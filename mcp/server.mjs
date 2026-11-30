@@ -9,6 +9,7 @@
 //                       [--review-log <file.jsonl>]
 //   node mcp/server.mjs --role villain --design <...> --checks <checks.md> [--sidecar ...]
 //                       [--villain-log <file.jsonl>] [--budget <n>]
+//   node mcp/server.mjs --config kinux.json [--role ...] [any flag above, which overrides the file]
 //
 // ROLE comes from the launch, never from a tool argument. The Builder role
 // (default) starts runs and reads findings. The Reviewer role reviews the
@@ -195,8 +196,40 @@ class ToolError extends Error {
   constructor(type, message, extra = {}) { super(message); this.type = type; this.extra = extra; }
 }
 
+/**
+ * `--config kinux.json`: the project's settings in one file, so a plugin can launch every role with the same
+ * fixed arguments. Keys are the flag names without `--` (`doc` may be a list); paths are relative to the
+ * file. `role`, `config` and `call-log` are not accepted there: the role is fixed by whoever launches the
+ * server, never by the project. Flags given on the command line override the file.
+ */
+export function configToArgs(file) {
+  let cfg;
+  try { cfg = JSON.parse(readFileSync(file, 'utf8')); } catch (err) { throw new Error(`--config ${file}: ${err.message}`); }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error(`--config ${file}: must be a JSON object`);
+  const allowed = new Set(['design', 'checks', 'sidecar', 'model-dir', 'thermal-model', 'runs-dir', 'intent', 'ngspice-compat', 'jobs', 'cache',
+    'doc', 'review-log', 'villain-log', 'budget', 'regions', 'suite-out']);
+  const literal = new Set(['ngspice-compat', 'jobs', 'budget', 'regions']);
+  const base = dirname(resolve(file));
+  const args = [];
+  for (const [key, raw] of Object.entries(cfg)) {
+    if (key.startsWith('$') || key === 'comment') continue;
+    if (!allowed.has(key)) throw new Error(`--config ${file}: unknown or not allowed key "${key}"`);
+    const values = key === 'doc' && Array.isArray(raw) ? raw : [raw];
+    for (const v of values) {
+      if (typeof v !== 'string' && typeof v !== 'number') throw new Error(`--config ${file}: "${key}" must be a string${key === 'doc' ? ' or a list of strings' : ''}`);
+      args.push(`--${key}`, literal.has(key) ? String(v) : resolve(base, String(v)));
+    }
+  }
+  return args;
+}
+
 /** Parse launch arguments. Throws on anything missing or unknown. */
 export function parseLaunchArgs(argv) {
+  const ci = argv.indexOf('--config');
+  if (ci >= 0) {
+    if (argv[ci + 1] === undefined) throw new Error('unknown or incomplete argument "--config"');
+    argv = [...configToArgs(argv[ci + 1]), ...argv.slice(0, ci), ...argv.slice(ci + 2)];
+  }
   const opts = {};
   const known = new Set(['design', 'checks', 'sidecar', 'model-dir', 'thermal-model', 'runs-dir', 'intent', 'ngspice-compat', 'jobs', 'cache', 'call-log',
     'role', 'doc', 'review-log', 'villain-log', 'budget', 'regions', 'suite-out']);

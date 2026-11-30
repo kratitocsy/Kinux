@@ -10,7 +10,7 @@
 // Needs Docker. Uses a temporary copy of examples/phase-leg-support, so nothing in the repo is written.
 
 import { spawn, execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,9 +32,11 @@ ok('doctor: ngspice, ccx, gmsh and kicad-cli present');
 // 2-4. MCP over stdio
 const work = mkdtempSync(join(tmpdir(), 'kinux-smoke-'));
 cpSync(join(ROOT, 'examples/phase-leg-support'), work, { recursive: true });
+// The project's kinux.json, launched with the same fixed arguments the Claude Code plugin uses.
+writeFileSync(join(work, 'kinux.json'), JSON.stringify({ design: 'phase-leg-support.cir', checks: 'checks-weak.md' }));
 const child = spawn('docker', ['run', '-i', '--rm', '--user', user, '-v', `${work}:/work`,
   '-e', `KINUX_VIEWER_PORT=${PORT}`, '-p', `127.0.0.1:${PORT}:${PORT}`,
-  IMAGE, '--design', 'phase-leg-support.cir', '--checks', 'checks-weak.md', '--runs-dir', '.kinux/runs'],
+  IMAGE, '--config', 'kinux.json', '--runs-dir', '.kinux/runs'],
   { stdio: ['pipe', 'pipe', 'inherit'] });
 
 let next = 1; let buf = '';

@@ -1,0 +1,37 @@
+{
+  "name": "kinux",
+  "displayName": "Kinux",
+  "version": "0.1.0",
+  "description": "Check electronics designs like a compiler checks code: Kinux runs your checks with real solvers (ngspice, CalculiX), injects faults to find what the checks miss, and opens a local viewer with the schematic, 3D board and waveforms.",
+  "author": {
+    "name": "Aryan Singh Sengar and Uday Charan Bollineni",
+    "email": "kiarase2288@gmail.com"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "hardware",
+    "electronics",
+    "kicad",
+    "spice",
+    "ngspice",
+    "verification",
+    "robotics"
+  ],
+  "userConfig": {
+    "image": {
+      "type": "string",
+      "title": "Kinux Docker image",
+      "description": "The Kinux MCP image to run (load it with docker load, or build it from the Kinux repository).",
+      "default": "kinux-mcp"
+    },
+    "docker_user": {
+      "type": "string",
+      "title": "Docker user (uid:gid)",
+      "description": "Who the container runs as, so files Kinux writes into your project belong to you. On Linux, use the output of: echo $(id -u):$(id -g). On macOS and Windows the default is fine.",
+      "default": "1000:1000"
+    }
+  },
+  "network": {
+    "hosts": []
+  }
+}

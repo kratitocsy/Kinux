@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "builder": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--user", "${user_config.docker_user}", "-v", "${CLAUDE_PROJECT_DIR}:/work",
+        "-e", "KINUX_VIEWER_PORT=7777", "-p", "127.0.0.1:7777:7777",
+        "${user_config.image}", "--config", "kinux.json", "--runs-dir", ".kinux/runs"]
+    },
+    "team": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--user", "${user_config.docker_user}", "-v", "${CLAUDE_PROJECT_DIR}:/work",
+        "-e", "KINUX_VIEWER_PORT=7778", "-p", "127.0.0.1:7778:7778",
+        "${user_config.image}", "--config", "kinux.json", "--role", "team", "--runs-dir", ".kinux/runs-team"]
+    },
+    "villain": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--user", "${user_config.docker_user}", "-v", "${CLAUDE_PROJECT_DIR}:/work",
+        "-e", "KINUX_VIEWER_PORT=7779", "-p", "127.0.0.1:7779:7779",
+        "${user_config.image}", "--config", "kinux.json", "--role", "villain", "--runs-dir", ".kinux/runs-villain"]
+    }
+  }
+}
