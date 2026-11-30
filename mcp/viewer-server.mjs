@@ -27,7 +27,10 @@ function inside(root, rel) {
   return target === root || target.startsWith(root + sep) ? target : null;
 }
 
-export async function startViewerServer({ runsDir, viewerRoot, port = 0, activity = null }) {
+// KINUX_VIEWER_HOST and KINUX_VIEWER_PORT exist for running in a container: inside it the server must listen
+// on 0.0.0.0 and a fixed port so `docker run -p 127.0.0.1:<port>:<port>` can reach it. The link it hands out
+// still says 127.0.0.1, which is what the person's own browser uses. Unset, nothing changes.
+export async function startViewerServer({ runsDir, viewerRoot, port = Number(process.env.KINUX_VIEWER_PORT ?? 0), host = process.env.KINUX_VIEWER_HOST ?? '127.0.0.1', activity = null }) {
   const token = randomBytes(18).toString('base64url');
   const runsRoot = resolve(runsDir);
   const viewRoot = resolve(viewerRoot);
@@ -58,7 +61,7 @@ export async function startViewerServer({ runsDir, viewerRoot, port = 0, activit
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
     res.end(req.method === 'HEAD' ? undefined : body);
   });
-  await new Promise((ok, fail) => { server.once('error', fail); server.listen(port, '127.0.0.1', ok); });
+  await new Promise((ok, fail) => { server.once('error', fail); server.listen(port, host, ok); });
   const base = `http://127.0.0.1:${server.address().port}/t/${token}`;
   return {
     base,
