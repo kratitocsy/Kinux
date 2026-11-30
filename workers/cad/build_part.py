@@ -278,7 +278,16 @@ def build(bd, spec):
                 elif which != "all":
                     raise SpecError("bad_feature", f'features[{i}].edges must be vertical, top, outer_vertical or all')
                 if kind == "fillet":
-                    bd.fillet(edges, radius=num(feat.get("radius"), f"features[{i}].radius"))
+                    radius = num(feat.get("radius"), f"features[{i}].radius")
+                    try:
+                        bd.fillet(edges, radius=radius)
+                    except Exception as e:  # noqa: BLE001 - tell the agent what would fit, measured by the kernel
+                        try:
+                            biggest = bp.part.max_fillet(edges, tolerance=0.05, max_iterations=40)
+                            hint = f"; the largest fillet the kernel can make on these edges is about {biggest:.2f} mm"
+                        except Exception:  # noqa: BLE001
+                            hint = "; the kernel could not make any fillet on these edges"
+                        raise SpecError("fillet_too_large", f"features[{i}]: a {radius:g} mm fillet does not fit{hint}") from e
                 else:
                     bd.chamfer(edges, length=num(feat.get("length"), f"features[{i}].length"))
             else:

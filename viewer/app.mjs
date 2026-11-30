@@ -9,6 +9,7 @@ import { renderLogPanel } from './panels/log.mjs';
 import { renderDesignPanel } from './panels/design.mjs';
 import { renderInstrumentsPanel } from './panels/instruments.mjs';
 import { renderStudio } from './studio.mjs';
+import { renderPartPage } from './partview.mjs';
 
 export function createViewer(root, { waveforms = {}, onSelect, artifactUrl = null, activityUrl = null, layout = 'classic' } = {}) {
   let state = null;
@@ -169,8 +170,12 @@ export async function followSession(root, params, { intervalMs = 1500 } = {}) {
   const viewer = createViewer(root, { artifactUrl, activityUrl: new URL('../activity.json', here).href, layout: params.get('layout') ?? 'studio' });
   const banner = el('div', { class: 'session-banner', 'data-testid': 'session-banner' });
   root.parentNode ? root.parentNode.insertBefore(banner, root) : root.prepend(banner);
-  let runId = null, store = null, unsubscribe = null, seen = 0, lastState = null;
+  let runId = null, store = null, unsubscribe = null, seen = 0, lastState = null, lastPart = null;
   const say = text => { banner.textContent = text; };
+  const drawPart = () => {
+    root.replaceChildren(lastPart ? renderPartPage(lastPart, { base: here, rerender: drawPart })
+      : el('div', { class: 'pv-page' }, [el('p', { class: 'pv-muted pv-wait', text: 'No part yet.' })]));
+  };
 
   async function tick() {
     let s;
@@ -179,6 +184,17 @@ export async function followSession(root, params, { intervalMs = 1500 } = {}) {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       s = await r.json();
     } catch (err) { say(`Lost contact with Kinux (${err.message}). Is the MCP server still running?`); return; }
+    if (s.part || s.role === 'part') {
+      // Designing a part: the part studio page replaces the run viewer.
+      lastPart = s.part;
+      if (s.part) {
+        const v = s.part.history?.at(-1);
+        say(v ? `Designing ${s.part.name}. Version ${v.version} ${v.meets_requirements ? 'meets every requirement' : v.state === 'error' ? 'did not build' : 'fails a requirement'}. This page shows each new version as it is built.`
+          : `Designing ${s.part.name}. The agent is preparing the first version.`);
+      } else say('Waiting for the agent to start a part: describe what you need with /kinux-make.');
+      drawPart();
+      return;
+    }
     const watching = `${s.design ?? 'the design'}${s.checks ? ` with ${s.checks}` : ''}`;
     if (!s.latest) { say(`Watching ${watching}. No run yet: ask your agent to run /kinux-check, and this page will follow it live.`); viewer.render(); return; }
     if (s.latest.run_id !== runId) {
