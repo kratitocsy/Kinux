@@ -1,0 +1,237 @@
+// Parts from a description: the agent proposes a part in Kinux's closed part grammar, Kinux builds it
+// (workers/cad/build_part.py, build123d) and judges it against requirements the person set. Agents
+// propose; Kinux decides. Every number in a verdict comes from the geometry kernel or from the material
+// table below (with its source); none from a model.
+//
+// A part session (createPartStudio) holds parts. Each part has requirements fixed when it is started:
+// a proposal can change the geometry, never the requirements, so a failing design cannot be "fixed" by
+// loosening what it must meet. Every proposal becomes a numbered version on disk (spec, STEP, GLB, props,
+// verdicts), and the history is what the viewer shows.
+//
+// Verdicts: PASS, FAIL, NOT_CHECKED (a quantity this version could not measure), ERROR (the part did not
+// build). NOT_CHECKED and ERROR are never a pass; a version "meets requirements" only if every
+// requirement is PASS.
+
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const WORKER = join(ROOT, 'workers', 'cad', 'build_part.py');
+export const GRAMMAR_VERSION = 1;
+
+/**
+ * Materials the grammar accepts. Typical handbook values (MatWeb data sheets for the named tempers and
+ * grades); a real part should use the supplier's certificate, which is why each carries its source and
+ * the report repeats it. Yield and modulus are here for the stress check that follows; only density is
+ * used today.
+ */
+export const MATERIALS = {
+  al6061_t6: { name: 'Aluminium 6061-T6', density_kg_m3: 2700, yield_mpa: 276, youngs_gpa: 68.9, machining: 'cnc',
+    source: 'typical value, MatWeb 6061-T6 data sheet; confirm with the supplier certificate' },
+  al7075_t6: { name: 'Aluminium 7075-T6', density_kg_m3: 2810, yield_mpa: 503, youngs_gpa: 71.7, machining: 'cnc',
+    source: 'typical value, MatWeb 7075-T6 data sheet; confirm with the supplier certificate' },
+  steel_1018: { name: 'Steel 1018 (cold drawn)', density_kg_m3: 7870, yield_mpa: 370, youngs_gpa: 205, machining: 'cnc',
+    source: 'typical value, MatWeb AISI 1018 cold-drawn data sheet; confirm with the supplier certificate' },
+  stainless_304: { name: 'Stainless steel 304', density_kg_m3: 8000, yield_mpa: 215, youngs_gpa: 193, machining: 'cnc',
+    source: 'typical value, MatWeb AISI 304 annealed data sheet; confirm with the supplier certificate' },
+  pla: { name: 'PLA (3D printed, 100% infill)', density_kg_m3: 1240, yield_mpa: 50, youngs_gpa: 3.5, machining: 'print',
+    source: 'typical value for solid PLA; printed parts are weaker and anisotropic, and infill lowers mass' },
+};
+
+/** What a requirement may measure, and how to read it from a built version. */
+export const QUANTITIES = {
+  mass_kg: { unit: 'kg', read: v => v.mass_kg },
+  volume_mm3: { unit: 'mm³', read: v => v.props?.volume_mm3 },
+  size_x_mm: { unit: 'mm', read: v => v.props?.bbox_mm?.size?.[0] },
+  size_y_mm: { unit: 'mm', read: v => v.props?.bbox_mm?.size?.[1] },
+  size_z_mm: { unit: 'mm', read: v => v.props?.bbox_mm?.size?.[2] },
+};
+
+const BASES = {
+  plate: ['size'], block: ['size'], cylinder: ['radius', 'height'], l_bracket: ['width', 'base_depth', 'wall_height', 'thickness'],
+};
+const FEATURES = {
+  hole: ['diameter'], hole_grid: ['diameter', 'count', 'pitch'], hole_circle: ['diameter', 'count', 'radius'],
+  pocket: ['size'], slot: ['width', 'length'], boss: ['radius', 'height'], fillet: ['radius'], chamfer: ['length'],
+};
+
+/**
+ * Check a proposal's shape before any process runs. The worker checks again: design files are hostile.
+ * Returns a list of problems (empty = acceptable to build).
+ */
+export function validateGeometry(geom) {
+  const errs = [];
+  if (!geom || typeof geom !== 'object' || Array.isArray(geom)) return ['the proposal must be an object with base and features'];
+  for (const k of Object.keys(geom)) if (!['base', 'features', 'units', 'note'].includes(k)) errs.push(`unknown key "${k}" (allowed: base, features, units, note)`);
+  if (geom.units !== undefined && geom.units !== 'mm') errs.push('units must be mm');
+  const b = geom.base;
+  if (!b || typeof b !== 'object') errs.push('base is required');
+  else if (!BASES[b.type]) errs.push(`base.type must be one of ${Object.keys(BASES).join(', ')}`);
+  else for (const k of BASES[b.type]) if (b[k] === undefined) errs.push(`base.${k} is required for ${b.type}`);
+  const f = geom.features ?? [];
+  if (!Array.isArray(f)) errs.push('features must be a list');
+  else {
+    if (f.length > 64) errs.push('at most 64 features');
+    f.forEach((x, i) => {
+      if (!x || typeof x !== 'object' || !FEATURES[x.type]) errs.push(`features[${i}].type must be one of ${Object.keys(FEATURES).join(', ')}`);
+      else for (const k of FEATURES[x.type]) if (x[k] === undefined) errs.push(`features[${i}].${k} is required for ${x.type}`);
+    });
+  }
+  if (JSON.stringify(geom).length > 64_000) errs.push('the proposal is too large');
+  return errs;
+}
+
+/** Check requirements when a part is started. */
+export function validateRequirements(reqs) {
+  const errs = [];
+  if (!Array.isArray(reqs) || reqs.length === 0) return ['give at least one requirement'];
+  if (reqs.length > 32) errs.push('at most 32 requirements');
+  const ids = new Set();
+  reqs.forEach((r, i) => {
+    if (!r || typeof r !== 'object') { errs.push(`requirements[${i}] must be an object`); return; }
+    if (typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(r.id)) errs.push(`requirements[${i}].id must be a short name (letters, digits, _ or -)`);
+    else if (ids.has(r.id)) errs.push(`requirements[${i}].id "${r.id}" is used twice`); else ids.add(r.id);
+    if (!QUANTITIES[r.quantity]) errs.push(`requirements[${i}].quantity must be one of ${Object.keys(QUANTITIES).join(', ')}`);
+    if (!['<=', '>=', 'between'].includes(r.op)) errs.push(`requirements[${i}].op must be <=, >= or between`);
+    const nums = r.op === 'between' ? r.value : [r.value];
+    if (!Array.isArray(nums) || nums.length !== (r.op === 'between' ? 2 : 1) || !nums.every(n => typeof n === 'number' && Number.isFinite(n))) {
+      errs.push(`requirements[${i}].value must be ${r.op === 'between' ? '[low, high]' : 'a number'}`);
+    } else if (r.op === 'between' && nums[0] > nums[1]) errs.push(`requirements[${i}].value low is above high`);
+  });
+  return errs;
+}
+
+/** Judge one requirement against a built (or failed) version. */
+export function judge(req, version) {
+  const q = QUANTITIES[req.quantity];
+  const limit = req.op === 'between' ? `${req.value[0]} .. ${req.value[1]} ${q.unit}` : `${req.op} ${req.value} ${q.unit}`;
+  if (version.state !== 'built') return { id: req.id, quantity: req.quantity, limit, verdict: 'ERROR', reason: 'the part did not build' };
+  const m = q.read(version);
+  if (typeof m !== 'number' || !Number.isFinite(m)) return { id: req.id, quantity: req.quantity, limit, verdict: 'NOT_CHECKED', reason: 'not measured for this version' };
+  const ok = req.op === '<=' ? m <= req.value : req.op === '>=' ? m >= req.value : m >= req.value[0] && m <= req.value[1];
+  const margin = req.op === '<=' ? req.value - m : req.op === '>=' ? m - req.value : Math.min(m - req.value[0], req.value[1] - m);
+  return { id: req.id, quantity: req.quantity, measured: m, unit: q.unit, limit, verdict: ok ? 'PASS' : 'FAIL', margin };
+}
+
+/** The Python that has build123d: KINUX_PYTHON, else the repo's .venv, else python3. */
+export function partPython() {
+  if (process.env.KINUX_PYTHON) return process.env.KINUX_PYTHON;
+  const venv = join(ROOT, '.venv', 'bin', 'python');
+  return existsSync(venv) ? venv : 'python3';
+}
+
+/** Build one spec in a fresh process. Resolves { state: 'built', props } or { state: 'error', code, message }. */
+export function runWorker(specFile, outDir, { python = partPython(), timeoutMs = 120_000 } = {}) {
+  return new Promise(res => {
+    const child = spawn(python, ['-I', WORKER, specFile, outDir], {
+      cwd: outDir, stdio: ['ignore', 'ignore', 'pipe'],
+      env: { PATH: '/usr/bin:/bin', HOME: outDir, OMP_NUM_THREADS: '1', PYTHONHASHSEED: '0', PYTHONWARNINGS: 'ignore' },
+    });
+    let err = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.stderr.on('data', d => { err = (err + d).slice(-8000); });
+    child.on('error', e => { clearTimeout(timer); res({ state: 'error', code: 'no_python', message: e.message }); });
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer);
+      const line = err.split('\n').reverse().find(l => l.startsWith('KINUX_PART_ERROR '));
+      if (code === 0 && existsSync(join(outDir, 'props.json'))) {
+        try { return res({ state: 'built', props: JSON.parse(readFileSync(join(outDir, 'props.json'), 'utf8')) }); }
+        catch (e) { return res({ state: 'error', code: 'bad_props', message: e.message }); }
+      }
+      if (signal === 'SIGKILL') return res({ state: 'error', code: 'timeout', message: `the build took longer than ${timeoutMs / 1000} s` });
+      if (line) { const m = /^KINUX_PART_ERROR ([a-z_]+): (.*)$/.exec(line); return res({ state: 'error', code: m?.[1] ?? 'worker', message: m?.[2] ?? line }); }
+      res({ state: 'error', code: 'worker', message: (err.trim().split('\n').pop() || `exit ${code ?? signal}`).slice(0, 500) });
+    });
+  });
+}
+
+const sha = s => createHash('sha256').update(s).digest('hex');
+
+/** A part session: parts with fixed requirements, and numbered versions on disk under dir. */
+export function createPartStudio(dir, { python, onChange = () => {} } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const parts = new Map();
+  let latest = null;
+  let busy = false;
+
+  function summary(p) {
+    const last = p.versions.at(-1);
+    return { part_id: p.id, name: p.name, purpose: p.purpose, material: p.material, versions: p.versions.length,
+      latest: last ? versionSummary(p, last) : null, requirements: p.requirements };
+  }
+  function versionSummary(p, v) {
+    return { part_id: p.id, version: v.n, state: v.state, meets_requirements: v.meets, note: v.note,
+      ...(v.state === 'built' ? { mass_kg: v.mass_kg, size_mm: v.props.bbox_mm.size, volume_mm3: v.props.volume_mm3 } : { error: v.error }),
+      verdicts: v.verdicts, files: v.state === 'built' ? { step: `${v.dir}/part.step`, glb: `${v.dir}/part.glb`, stl: `${v.dir}/part.stl` } : null,
+      spec_sha256: v.spec_sha256 };
+  }
+
+  return {
+    get latest() { return latest; },
+    get parts() { return parts; },
+
+    start({ name, purpose = '', material, requirements }) {
+      if (typeof name !== 'string' || !name.trim() || name.length > 100) throw Object.assign(new Error('name is required (at most 100 characters)'), { code: 'bad_name' });
+      if (!MATERIALS[material]) throw Object.assign(new Error(`material must be one of ${Object.keys(MATERIALS).join(', ')}`), { code: 'bad_material' });
+      const errs = validateRequirements(requirements);
+      if (errs.length) throw Object.assign(new Error(errs.join('; ')), { code: 'bad_requirements' });
+      const id = `p${randomBytes(4).toString('hex')}`;
+      const p = { id, name: name.trim(), purpose: String(purpose).slice(0, 1000), material, requirements: JSON.parse(JSON.stringify(requirements)),
+        versions: [], dir: join(dir, id), started: new Date().toISOString() };
+      mkdirSync(p.dir, { recursive: true });
+      writeFileSync(join(p.dir, 'part.json'), JSON.stringify({ id, name: p.name, purpose: p.purpose, material, material_data: MATERIALS[material],
+        requirements: p.requirements, grammar_version: GRAMMAR_VERSION, started: p.started }, null, 2));
+      parts.set(id, p);
+      latest = id;
+      onChange();
+      return summary(p);
+    },
+
+    async propose(partId, geometry) {
+      const p = parts.get(partId);
+      if (!p) throw Object.assign(new Error(`no part ${partId}`), { code: 'unknown_part' });
+      const errs = validateGeometry(geometry);
+      if (errs.length) throw Object.assign(new Error(errs.join('; ')), { code: 'bad_proposal' });
+      if (busy) throw Object.assign(new Error('a version is being built; wait for it'), { code: 'busy' });
+      busy = true;
+      try {
+        const n = p.versions.length + 1;
+        const vdir = join(p.dir, `v${n}`);
+        mkdirSync(vdir, { recursive: true });
+        const spec = { units: 'mm', base: geometry.base, features: geometry.features ?? [] };
+        const text = JSON.stringify(spec, null, 2);
+        writeFileSync(join(vdir, 'spec.json'), text);
+        const r = await runWorker(join(vdir, 'spec.json'), vdir, { python });
+        const v = { n, dir: `${p.id}/v${n}`, note: typeof geometry.note === 'string' ? geometry.note.slice(0, 500) : '', spec_sha256: sha(text), state: r.state };
+        if (r.state === 'built') {
+          v.props = r.props;
+          v.mass_kg = r.props.volume_mm3 * 1e-9 * MATERIALS[p.material].density_kg_m3;
+        } else v.error = { code: r.code, message: r.message };
+        v.verdicts = p.requirements.map(req => judge(req, v));
+        v.meets = v.verdicts.every(x => x.verdict === 'PASS');
+        writeFileSync(join(vdir, 'verdict.json'), JSON.stringify({ version: n, state: v.state, error: v.error ?? null, mass_kg: v.mass_kg ?? null,
+          material: p.material, material_source: MATERIALS[p.material].source, verdicts: v.verdicts, meets_requirements: v.meets, note: v.note }, null, 2));
+        p.versions.push(v);
+        latest = p.id;
+        onChange();
+        return versionSummary(p, v);
+      } finally { busy = false; }
+    },
+
+    history(partId) {
+      const p = parts.get(partId ?? latest);
+      if (!p) throw Object.assign(new Error('no part has been started'), { code: 'no_part' });
+      return { ...summary(p), history: p.versions.map(v => versionSummary(p, v)) };
+    },
+
+    /** For the viewer's session page: the newest part and all its versions. */
+    snapshot() {
+      const p = latest ? parts.get(latest) : null;
+      if (!p) return null;
+      return { ...summary(p), material_data: MATERIALS[p.material], history: p.versions.map(v => versionSummary(p, v)) };
+    },
+  };
+}
