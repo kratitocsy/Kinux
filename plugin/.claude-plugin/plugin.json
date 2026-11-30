@@ -1,8 +1,8 @@
 {
   "name": "kinux",
   "displayName": "Kinux",
-  "version": "0.2.0",
-  "description": "Check electronics designs like a compiler checks code: Kinux runs your checks with real solvers (ngspice, CalculiX), injects faults to find what the checks miss, and opens a local viewer with the schematic, 3D board and waveforms.",
+  "version": "0.3.0",
+  "description": "Design and check hardware like code: describe a part and agents design it while Kinux builds it with a real CAD kernel, checks it against your requirements and shows it live in 3D; check electronics designs with real solvers and injected faults.",
   "author": {
     "name": "Aryan Singh Sengar and Uday Charan Bollineni",
     "email": "kiarase2288@gmail.com"

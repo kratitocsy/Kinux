@@ -32,7 +32,8 @@ test('manifest, marketplace and servers agree', () => {
     const a = s.args;
     assert.deepEqual(a.slice(0, 3), ['run', '-i', '--rm'], `${name}: stdio needs -i`);
     assert.ok(a.includes('${CLAUDE_PROJECT_DIR}:/work'), `${name}: mounts the project at /work`);
-    assert.equal(a[a.indexOf('--config') + 1], 'kinux.json', `${name}: reads kinux.json`);
+    if (name !== 'part') assert.equal(a[a.indexOf('--config') + 1], 'kinux.json', `${name}: reads kinux.json`);
+    else assert.ok(!a.includes('--config'), 'the part server needs no kinux.json');
     const role = a.includes('--role') ? a[a.indexOf('--role') + 1] : 'builder';
     assert.equal(role, name, `server "${name}" must launch --role ${name}`);
     const port = /KINUX_VIEWER_PORT=(\d+)/.exec(a.join(' '))[1];

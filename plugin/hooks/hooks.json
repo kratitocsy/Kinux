@@ -3,9 +3,13 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "mcp__plugin_kinux_.*__kinux_(start_run|open_viewer)",
+        "matcher": "mcp__plugin_kinux_.*__kinux_(start_run|open_viewer|start_part|propose_part)",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/open-viewer.sh\"", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/open-viewer.sh\"",
+            "timeout": 10
+          }
         ]
       }
     ]
