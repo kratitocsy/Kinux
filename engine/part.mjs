@@ -151,7 +151,7 @@ export function runWorker(specFile, outDir, { python = partPython(), timeoutMs =
 const sha = s => createHash('sha256').update(s).digest('hex');
 
 /** A part session: parts with fixed requirements, and numbered versions on disk under dir. */
-export function createPartStudio(dir, { python, onChange = () => {} } = {}) {
+export function createPartStudio(dir, { python, onChange = () => {}, display = f => f } = {}) {
   mkdirSync(dir, { recursive: true });
   const parts = new Map();
   let latest = null;
@@ -165,7 +165,8 @@ export function createPartStudio(dir, { python, onChange = () => {} } = {}) {
   function versionSummary(p, v) {
     return { part_id: p.id, version: v.n, state: v.state, meets_requirements: v.meets, note: v.note,
       ...(v.state === 'built' ? { mass_kg: v.mass_kg, size_mm: v.props.bbox_mm.size, volume_mm3: v.props.volume_mm3 } : { error: v.error }),
-      verdicts: v.verdicts, files: v.state === 'built' ? { step: `${v.dir}/part.step`, glb: `${v.dir}/part.glb`, stl: `${v.dir}/part.stl` } : null,
+      verdicts: v.verdicts, files: v.state === 'built' ? { step: display(join(dir, v.dir, 'part.step')), glb: display(join(dir, v.dir, 'part.glb')), stl: display(join(dir, v.dir, 'part.stl')) } : null,
+      viewer_path: v.state === 'built' ? `parts/${v.dir}/part.glb` : null,
       spec_sha256: v.spec_sha256 };
   }
 
@@ -232,6 +233,45 @@ export function createPartStudio(dir, { python, onChange = () => {} } = {}) {
       const p = latest ? parts.get(latest) : null;
       if (!p) return null;
       return { ...summary(p), material_data: MATERIALS[p.material], history: p.versions.map(v => versionSummary(p, v)) };
+    },
+  };
+}
+
+/** What kinux_part_brief returns: the grammar, the faces, the materials and the quantities, with an example. */
+export function partBrief() {
+  return {
+    grammar_version: GRAMMAR_VERSION,
+    units: 'mm (every length); angles in degrees',
+    bases: {
+      plate: { size: '[x, y, z]: centred on X and Y, from z = 0 up', faces: ['top', 'bottom', 'front', 'back', 'left', 'right'] },
+      block: { size: '[x, y, z]: as plate', faces: ['top', 'bottom', 'front', 'back', 'left', 'right'] },
+      cylinder: { radius: 'mm', height: 'mm, from z = 0 up', faces: ['top', 'bottom'] },
+      l_bracket: { width: 'along X', base_depth: 'floor along Y', wall_height: 'wall along Z at the back of the floor', thickness: 'of floor and wall',
+        faces: ['base (top of the floor)', 'bottom', 'wall (its front)', 'wall_back'] },
+    },
+    features: {
+      hole: '{ diameter, at: [[x, y], ...] (on the face, from its centre), face, depth?: mm or "through" (default), counterbore?: { diameter, depth } }',
+      hole_grid: '{ diameter, count: [nx, ny], pitch: [px, py], center?: [x, y], face, depth?, counterbore? }',
+      hole_circle: '{ diameter, count, radius, center?: [x, y], start_angle?, face, depth? }',
+      pocket: '{ size: [x, y], at?: [x, y], angle?, face, depth: mm or "through" }',
+      slot: '{ width, length (centre to centre), at?: [x, y], angle?, face, depth?: mm or "through" (default) }',
+      boss: '{ radius, height, at?: [x, y], face } (adds material outward from the face)',
+      fillet: '{ radius, edges: "vertical" | "outer_vertical" | "top" | "all" }',
+      chamfer: '{ length, edges: as fillet }',
+    },
+    face_coordinates: 'x and y on a face are measured from the face centre: on top/base, +x is +X and +y is +Y; on front and wall, +x is +X and +y is up.',
+    materials: Object.fromEntries(Object.entries(MATERIALS).map(([k, m]) => [k, { name: m.name, density_kg_m3: m.density_kg_m3, source: m.source }])),
+    quantities: Object.fromEntries(Object.entries(QUANTITIES).map(([k, q]) => [k, q.unit])),
+    not_checked_yet: ['strength under load (CalculiX stress check: next)', 'machinability for 3-axis CNC (next)', 'tolerances and fits'],
+    example: {
+      base: { type: 'l_bracket', width: 60, base_depth: 50, wall_height: 55, thickness: 5 },
+      features: [
+        { type: 'hole', face: 'wall', diameter: 23, at: [[0, 2]] },
+        { type: 'hole_grid', face: 'wall', diameter: 3.4, count: [2, 2], pitch: [31, 31], center: [0, 2] },
+        { type: 'slot', face: 'base', width: 5.5, length: 10, at: [-20, 0], angle: 90 },
+        { type: 'fillet', edges: 'outer_vertical', radius: 3 },
+      ],
+      note: 'NEMA 17 mount: 22 mm pilot + clearance, M3 holes on the 31 mm square',
     },
   };
 }

@@ -192,6 +192,28 @@ export const DESIGNER_TOOLS = [
   { name: 'kinux_design_diff', description: 'What the session changed: a diff of the schematic and sidecar against the originals, every kept edit with its reason and the checks it fixed, and where the edited copy is. The person applies it; Kinux never writes the originals.', inputSchema: NO_ARGS },
 ];
 
+export const PART_CONTRACT = [
+  'You design a mechanical part from the person\'s description, in Kinux\'s part grammar (read kinux_part_brief first). Kinux builds every version with a real geometry kernel (build123d) and judges it; you never state a measurement or a verdict yourself.',
+  'Ask for what is missing (purpose, loads, size limits, material, how it will be made), then start the part ONCE with the person\'s requirements (kinux_start_part). Requirements are fixed for that part: never loosen one to make a version pass. If the person changes what they need, start a new part and say so.',
+  'When a version fails or does not build, change the geometry and propose again, saying in note what you changed and why. Stop when every requirement passes, or after 8 versions, and report honestly what still fails. ERROR and NOT_CHECKED are never a pass.',
+  'Mass comes from the kernel\'s volume times a typical material density: say so, with the source. Strength under load and machinability are NOT checked yet: say that too. The person watches each version in the viewer (kinux_open_viewer).',
+].join('\n');
+
+const PART_ID = { type: 'string', pattern: '^p[0-9a-f]{8}$' };
+export const PART_TOOLS = [
+  { name: 'kinux_part_brief', description: 'The part grammar (bases, features, faces, coordinates), the materials with their densities and sources, the quantities a requirement can measure, what is not checked yet, and a worked example. Read it before designing.', inputSchema: NO_ARGS },
+  { name: 'kinux_start_part', description: 'Start a part with the person\'s requirements, which are then FIXED for it. requirements: [{ id, quantity (mass_kg | volume_mm3 | size_x_mm | size_y_mm | size_z_mm), op (<= | >= | between), value (number, or [low, high] for between) }]. Returns the part id.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      name: { type: 'string', maxLength: 100 }, purpose: { type: 'string', maxLength: 1000 },
+      material: { type: 'string', enum: ['al6061_t6', 'al7075_t6', 'steel_1018', 'stainless_304', 'pla'] },
+      requirements: { type: 'array', 'x-kinux-structured': true } } } },
+  { name: 'kinux_propose_part', description: 'Propose one version of the part: geometry = { base, features } in the part grammar, and a note saying what changed and why. Kinux builds it (a few seconds), measures it and judges every requirement: PASS, FAIL, NOT_CHECKED or ERROR (with the kernel\'s reason). The version appears in the viewer.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      part_id: PART_ID, geometry: { type: 'object', 'x-kinux-structured': true }, note: { type: 'string', maxLength: 500 } } } },
+  { name: 'kinux_part_history', description: 'Every version of a part (the latest part if none is named): its verdicts, mass, size, note, and file paths (STEP for manufacturing, GLB, STL).', inputSchema: { type: 'object', additionalProperties: false, properties: { part_id: PART_ID } } },
+  { name: 'kinux_open_viewer', description: 'A local URL (127.0.0.1) for the person: a live page showing the part in 3D, each version as it is built, and its verdicts. Give it to the person.', inputSchema: NO_ARGS },
+];
+
 class ToolError extends Error {
   constructor(type, message, extra = {}) { super(message); this.type = type; this.extra = extra; }
 }
@@ -246,10 +268,10 @@ export function parseLaunchArgs(argv) {
     else opts[key] = value;
   }
   opts.role ??= 'builder';
-  if (!['builder', 'reviewer', 'villain', 'team', 'designer'].includes(opts.role)) throw new Error('--role is builder, reviewer, villain, team or designer');
+  if (!['builder', 'reviewer', 'villain', 'team', 'designer', 'part'].includes(opts.role)) throw new Error('--role is builder, reviewer, villain, team, designer or part');
   if (opts.role === 'designer' && !/\.kicad_sch$/i.test(opts.design ?? '')) throw new Error('--role designer edits a KiCad design: --design must be a .kicad_sch');
   if (opts.regions !== undefined && !(/^\d+$/.test(opts.regions) && Number(opts.regions) >= 1 && Number(opts.regions) <= 32)) throw new Error('--regions must be a whole number from 1 to 32');
-  for (const req of opts.role === 'reviewer' ? ['design'] : ['design', 'checks']) if (!opts[req]) throw new Error(`--${req} is required`);
+  for (const req of opts.role === 'part' ? [] : opts.role === 'reviewer' ? ['design'] : ['design', 'checks']) if (!opts[req]) throw new Error(`--${req} is required`);
   if (opts.budget !== undefined && !(/^\d+$/.test(opts.budget) && Number(opts.budget) >= 1 && Number(opts.budget) <= 1000)) throw new Error('--budget must be a whole number from 1 to 1000');
   for (const d of opts.doc ?? []) if (!existsSync(d)) throw new Error(`--doc ${d} does not exist`);
   if (opts['ngspice-compat'] !== undefined && opts['ngspice-compat'] !== 'psa') throw new Error('--ngspice-compat accepts only psa');
@@ -257,7 +279,7 @@ export function parseLaunchArgs(argv) {
   for (const k of ['design', 'checks', 'sidecar', 'model-dir', 'thermal-model', 'intent']) {
     if (opts[k] && !existsSync(opts[k])) throw new Error(`--${k} ${opts[k]} does not exist`);
   }
-  if (/\.kicad_sch$/i.test(opts.design) && !opts.sidecar) throw new Error('a .kicad_sch design needs --sidecar');
+  if (opts.design && /\.kicad_sch$/i.test(opts.design) && !opts.sidecar) throw new Error('a .kicad_sch design needs --sidecar');
   return opts;
 }
 
@@ -317,11 +339,12 @@ export function createServer(opts, { log = () => {} } = {}) {
   // The local viewer server starts on first use (kinux_open_viewer, kinux_render).
   let viewerPromise = null;
   const getViewer = () => (viewerPromise ??= import('./viewer-server.mjs')
-    .then(m => m.startViewerServer({ runsDir, viewerRoot: join(ROOT, 'viewer'), activity: () => activity, session })));
+    .then(m => m.startViewerServer({ runsDir, viewerRoot: join(ROOT, 'viewer'), activity: () => activity, session, partsDir: join(runsDir, 'parts') })));
   // What the live session page shows: the design this server watches, and its newest run.
   const shown = f => (f ? (relative(process.cwd(), f).startsWith('..') ? basename(f) : relative(process.cwd(), f)) : null);
-  const session = () => ({ role: opts.role ?? 'builder', design: shown(opts.design), checks: shown(opts.checks),
-    latest: latest && runs.get(latest) ? { run_id: latest, state: runs.get(latest).state } : null });
+  let partSnapshot = async () => null;
+  const session = async () => ({ role: opts.role ?? 'builder', design: shown(opts.design), checks: shown(opts.checks),
+    latest: latest && runs.get(latest) ? { run_id: latest, state: runs.get(latest).state } : null, part: await partSnapshot() });
 
   let reviewPromise = null;
   const getReview = () => (reviewPromise ??= (async () => {
@@ -598,9 +621,29 @@ export function createServer(opts, { log = () => {} } = {}) {
     },
   };
 
+  // The part role: parts from a description (engine/part.mjs). Built on first use; versions under <runs-dir>/parts.
+  let studioPromise = null;
+  const getStudio = () => (studioPromise ??= import('../engine/part.mjs').then(m => ({ m, studio: m.createPartStudio(join(runsDir, 'parts'), { display: shown }) })));
+  partSnapshot = async () => (studioPromise ? (await studioPromise).studio.snapshot() : null);
+  const asToolError = err => (err && err.code && !(err instanceof ToolError) ? new ToolError(err.code, err.message) : err);
+  const partTools = {
+    kinux_part_brief: async () => (await getStudio()).m.partBrief(),
+    kinux_start_part: async args => { try { return (await getStudio()).studio.start(args); } catch (e) { throw asToolError(e); } },
+    kinux_propose_part: async args => {
+      if (!args.part_id || !args.geometry) throw new ToolError('invalid_arguments', 'part_id and geometry are required');
+      try { return await (await getStudio()).studio.propose(args.part_id, { ...args.geometry, ...(args.note ? { note: args.note } : {}) }); }
+      catch (e) { throw asToolError(e); }
+    },
+    kinux_part_history: async args => { try { return (await getStudio()).studio.history(args.part_id); } catch (e) { throw asToolError(e); } },
+    kinux_open_viewer: async () => {
+      const v = await getViewer();
+      return { session_viewer_url: v.sessionUrl, note: 'A live page: each version of the part appears in 3D as it is built. Local to this machine; nothing is uploaded.' };
+    },
+  };
+
   const role = opts.role ?? 'builder';
-  const toolset = { reviewer: REVIEW_TOOLS, villain: VILLAIN_TOOLS, team: TEAM_TOOLS, designer: DESIGNER_TOOLS }[role] ?? TOOLS;
-  const impl = { reviewer: reviewTools, villain: villainTools, team: teamTools, designer: designerTools }[role] ?? tools;
+  const toolset = { reviewer: REVIEW_TOOLS, villain: VILLAIN_TOOLS, team: TEAM_TOOLS, designer: DESIGNER_TOOLS, part: PART_TOOLS }[role] ?? TOOLS;
+  const impl = { reviewer: reviewTools, villain: villainTools, team: teamTools, designer: designerTools, part: partTools }[role] ?? tools;
 
   function validateArgs(tool, args) {
     if (args === undefined || args === null) return {};
@@ -609,6 +652,12 @@ export function createServer(opts, { log = () => {} } = {}) {
     for (const [k, v] of Object.entries(args)) {
       if (!(k in allowed)) throw new ToolError('invalid_arguments', `${tool.name} takes no argument "${k}"`);
       const sch = allowed[k];
+      if (sch['x-kinux-structured']) {
+        // Nested part data: the engine's grammar checks it fully (engine/part.mjs); here only its kind and size.
+        if (sch.type === 'array' ? !Array.isArray(v) : (typeof v !== 'object' || v === null || Array.isArray(v))) throw new ToolError('invalid_arguments', `${k} must be ${sch.type === 'array' ? 'a list' : 'an object'}`);
+        if (JSON.stringify(v).length > 64_000) throw new ToolError('invalid_arguments', `${k} is too large`);
+        continue;
+      }
       if (sch.type === 'string' && (typeof v !== 'string' || (sch.pattern && !new RegExp(sch.pattern).test(v)))) {
         throw new ToolError('invalid_arguments', `${k} is not a valid ${k}`);
       }
@@ -633,7 +682,7 @@ export function createServer(opts, { log = () => {} } = {}) {
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return { protocolVersion: PROTOCOL_VERSION, capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'kinux', version: '0.1.0' }, instructions: role === 'reviewer' ? REVIEW_CONTRACT : role === 'villain' ? VILLAIN_CONTRACT : role === 'team' ? TEAM_CONTRACT : role === 'designer' ? DESIGNER_CONTRACT : VERDICT_CONTRACT };
+        serverInfo: { name: 'kinux', version: '0.1.0' }, instructions: role === 'reviewer' ? REVIEW_CONTRACT : role === 'villain' ? VILLAIN_CONTRACT : role === 'team' ? TEAM_CONTRACT : role === 'designer' ? DESIGNER_CONTRACT : role === 'part' ? PART_CONTRACT : VERDICT_CONTRACT };
     }
     if (method === 'ping') return {};
     if (method === 'tools/list') return { tools: toolset.map(t => ({ ...t, _meta: { schemaVersion: SCHEMA_VERSION, role: opts.role } })) };
