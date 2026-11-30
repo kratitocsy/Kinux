@@ -28,10 +28,17 @@ for (const t of TOOLS) {
 const py = process.env.KINUX_PYTHON || join(ROOT, '.venv/bin/python');
 let mujoco = 'MISSING';
 if (existsSync(py)) {
-  try { mujoco = `ok      ${execFileSync(py, ['-I', '-c', 'import mujoco;print(mujoco.__version__)'], { timeout: 15000 }).toString().trim()}`; }
+  try { mujoco = `ok      ${execFileSync(py, ['-I', '-c', 'import mujoco;print(mujoco.__version__)'], { timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()}`; }
   catch { mujoco = 'MISSING (interpreter found, but it cannot import mujoco)'; }
 }
 console.log(`${mujoco.startsWith('ok') ? 'ok     ' : 'MISSING'} mujoco     ${mujoco.replace(/^(ok\s+|MISSING\s*)/, '')}  (motion tests skip without it)`);
+
+// The part worker's CAD kernel (engine/part.mjs partPython): KINUX_PYTHON, else .venv, else python3.
+let b3d = 'MISSING';
+const { partPython } = await import('../engine/part.mjs');
+try { b3d = `ok      ${execFileSync(partPython(), ['-I', '-c', 'import build123d;print(build123d.__version__)'], { timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()}`; }
+catch { b3d = `MISSING (${partPython()} cannot import build123d)`; }
+console.log(`${b3d.startsWith('ok') ? 'ok     ' : 'MISSING'} build123d  ${b3d.replace(/^(ok\s+|MISSING\s*)/, '')}  (part design tests skip without it)`);
 
 let playwright = 'MISSING';
 try { createRequire(import.meta.url)('playwright'); playwright = 'ok'; } catch { /* not installed */ }

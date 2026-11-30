@@ -1,10 +1,12 @@
 # Kinux plugin for Claude Code
 
-Kinux checks electronics designs the way a compiler checks code. This plugin connects Claude Code to Kinux:
-three MCP servers (builder, team, villain), the specialist agents, and commands to run them.
+Kinux designs and checks hardware the way a compiler checks code. This plugin connects Claude Code to Kinux:
+four MCP servers (part, builder, team, villain), the specialist agents, and commands to run them.
 
-**Today:** circuits as SPICE netlists (`.cir`) or KiCad schematics (`.kicad_sch`), simulated with ngspice.
-**Next:** mechanical parts and robot arms.
+**Today:** design mechanical parts from a description (`/kinux-make`: brackets, plates, mounts, built with a real CAD
+kernel, checked against your mass and size requirements, STEP and STL out), and check circuits as SPICE netlists
+(`.cir`) or KiCad schematics (`.kicad_sch`) with ngspice.
+**Next:** strength and machinability checks for parts, new circuit boards from a description, robot arms.
 
 ## Install
 
@@ -25,6 +27,7 @@ In your project, run `/kinux-init` (it writes `kinux.json`), reconnect with `/mc
 
 | Command | What it does |
 |---|---|
+| `/kinux-make` | Describe a part; the agent designs it, Kinux builds and judges every version, and you watch it in 3D (no `kinux.json` needed) |
 | `/kinux-check` | Runs your checks against injected faults: the score, what was missed, and the viewer link |
 | `/kinux-team` | A lead agent splits the circuit into regions and specialists write stronger checks for each |
 | `/kinux-villain` | Element-by-element attack on your checks, ranking the faults no check catches by harm |
