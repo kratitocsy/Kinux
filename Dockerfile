@@ -6,7 +6,8 @@
 #       --design board.kicad_sch --checks checks.md
 #
 # Tool versions are the ones Kinux's tests run against: ngspice 42, CalculiX 2.21 and Gmsh 4.12.1 from Ubuntu
-# 24.04, KiCad 10 from the KiCad PPA, Node 22.23.5 from nodejs.org (checked against its published SHA-256).
+# 24.04, KiCad 10 from the KiCad PPA, Node 22.23.5 from nodejs.org (checked against its published SHA-256), and the
+# npm packages pinned in package-lock.json.
 # The base image is pinned by digest so a rebuild cannot silently move them. `--doctor` prints what is inside.
 #
 # Behind a network that intercepts TLS, pass its CA for the build only (it is removed before the layer ends),
@@ -38,13 +39,20 @@ RUN --mount=type=secret,id=extra_ca,required=false set -eu; \
     f="node-v${NODE_VERSION}-linux-${arch}.tar.xz"; \
     curl -fsSLo "/tmp/$f" "https://nodejs.org/dist/v${NODE_VERSION}/$f"; \
     echo "$sum  /tmp/$f" | sha256sum -c -; \
-    tar -xJf "/tmp/$f" -C /tmp; mv "/tmp/node-v${NODE_VERSION}-linux-${arch}/bin/node" /usr/local/bin/node; \
-    rm -rf /tmp/node-*; \
+    mkdir -p /opt/node; tar -xJf "/tmp/$f" -C /opt/node --strip-components=1; rm -f "/tmp/$f"; \
+    ln -s /opt/node/bin/node /usr/local/bin/node; \
     rm -f /usr/local/share/ca-certificates/kinux-build-extra.crt; update-ca-certificates --fresh; \
     apt-get purge -y curl xz-utils; apt-get autoremove -y; rm -rf /var/lib/apt/lists/*; \
     node --version; ngspice --version | head -2; ccx -v 2>&1 | head -2 || true; gmsh --version; kicad-cli version
 
 WORKDIR /opt/kinux
+# Kinux's runtime packages (ajv, which checks every run against the file contracts), at the exact versions
+# in package-lock.json. npm is used for this step only and then removed, so the image ships `node` alone.
+COPY package.json package-lock.json ./
+RUN --mount=type=secret,id=extra_ca,required=false set -eu; \
+    if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
+    /opt/node/bin/npm ci --ignore-scripts --no-audit --no-fund; \
+    rm -rf /opt/node/lib/node_modules/npm /opt/node/bin/npm /opt/node/bin/npx /opt/node/bin/corepack /opt/node/lib/node_modules/corepack /root/.npm
 COPY . .
 
 # Inside a container the viewer must listen on all interfaces; publish it to your own machine only:

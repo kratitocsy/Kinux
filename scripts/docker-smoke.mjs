@@ -72,6 +72,13 @@ try {
   const { run_id } = await call('kinux_start_run');
   let state = 'running';
   for (let i = 0; i < 20 && state === 'running'; i++) state = (await call('kinux_wait_for_run', { run_id, seconds: 30 })).state;
+  if (state !== 'done') {
+    const st = await rpc('tools/call', { name: 'kinux_get_status', arguments: { run_id } });
+    const fi = await rpc('tools/call', { name: 'kinux_get_findings', arguments: { run_id } });
+    console.error('status:', st.result?.content?.[0]?.text);
+    console.error('findings:', fi.result?.content?.[0]?.text);
+    try { console.error('events tail:\n' + execFileSync('tail', ['-5', join(work, '.kinux/runs', run_id, 'events.jsonl')], { encoding: 'utf8' })); } catch (e) { console.error('no events file:', e.message); }
+  }
   assert.equal(state, 'done', `run ended ${state}`);
   const f = await call('kinux_get_findings', { run_id });
   assert.ok(f.score !== undefined && f.score !== null, `no score: ${JSON.stringify(f).slice(0, 400)}`);
