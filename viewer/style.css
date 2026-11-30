@@ -600,3 +600,4 @@ svg.strip, svg.trace, svg.ci { display: block; width: 100%; }
 .pv-verdicts .kv-tag, .pv-ver .kv-tag { white-space: nowrap; }
 .pv-verdicts td { white-space: nowrap; }
 .pv-page { padding-bottom: 52px; }
+.pv-verdicts tr.pv-detail td { white-space: normal; font-size: 11px; color: #ffb4b4; padding-top: 0; max-width: 300px; word-break: break-word; }

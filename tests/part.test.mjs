@@ -66,7 +66,10 @@ test('kernel: the NEMA 17 bracket builds to the hand-calculated volume, and buil
     assert.ok(Math.abs(a.volume_mm3 - HAND) / HAND < 1e-4, `volume ${a.volume_mm3} vs hand ${HAND}`);
     assert.deepEqual(a.size_mm.map(x => Math.round(x * 1000) / 1000), [60, 50, 55]);
     assert.ok(Math.abs(a.mass_kg - HAND * 1e-9 * 2700) < 1e-9, 'mass = kernel volume x the table density');
-    assert.deepEqual(a.verdicts.map(v => [v.id, v.verdict]), [['weight', 'FAIL'], ['height', 'PASS']]);
+    assert.deepEqual(a.verdicts.map(v => [v.id, v.verdict]), [['weight', 'FAIL'], ['height', 'PASS'], ['min_web', 'PASS']]);
+    // The thinnest web, by hand: top M3 holes (wall centre z 30, +2 +15.5, r 1.7) to the wall top (55): 55 - 49.2 = 5.8 mm.
+    const web = a.verdicts.find(v => v.id === 'min_web');
+    assert.ok(Math.abs(web.measured - 5.8) < 1e-6, `thinnest web ${web.measured}`);
     assert.equal(a.meets_requirements, false);
     const b = await st.propose(p.part_id, BRACKET);
     const props = n => JSON.parse(readFileSync(join(dir, p.part_id, `v${n}`, 'props.json'), 'utf8')).sha256;
@@ -86,11 +89,51 @@ test('kernel: geometry it cannot make is ERROR with a reason the agent can act o
     assert.equal(v.state, 'error');
     assert.equal(v.error.code, 'fillet_too_large');
     assert.match(v.error.message, /largest fillet the kernel can make on these edges is about \d+\.\d+ mm/);
-    assert.deepEqual(v.verdicts.map(x => x.verdict), ['ERROR']);
+    assert.deepEqual(v.verdicts.map(x => x.verdict), ['ERROR', 'ERROR'], 'the requirement and the built-in web check are both ERROR, neither passes');
     assert.equal(v.meets_requirements, false);
     const two = await st.propose(p.part_id, { base: { type: 'plate', size: [40, 40, 4] }, features: [{ type: 'pocket', face: 'top', size: [50, 10], depth: 'through' }] });
     assert.equal(two.state, 'error', 'a pocket that cuts the plate in two is refused');
     assert.equal(two.error.code, 'not_one_solid');
     await assert.rejects(st.propose(p.part_id, { base: { type: 'plate', size: [40, 40, 4] }, requirements: [] }), /unknown key "requirements"/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('kernel: the web check catches cuts that overlap or leave too little wall, names them, and refuses a cut outside the part', { skip: SKIP }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kinux-part-'));
+  try {
+    const st = createPartStudio(dir);
+    const p = st.start({ name: 'clash', material: 'al6061_t6', requirements: [{ id: 'weight', quantity: 'mass_kg', op: '<=', value: 1 }] });
+    assert.equal(p.requirements.at(-1).id, 'min_web', 'the web check is added to every part');
+    // The flaw found by eye in the first bracket demo: wall pockets cut into the top M3 holes.
+    const geo = JSON.parse(JSON.stringify(BRACKET));
+    geo.base.thickness = 4;
+    geo.features.splice(4, 0, { type: 'pocket', face: 'wall', size: [8, 28], at: [-20, 8], depth: 'through' },
+      { type: 'pocket', face: 'wall', size: [8, 28], at: [20, 8], depth: 'through' });
+    geo.features.at(-1).radius = 0.8;
+    const v = await st.propose(p.part_id, geo);
+    assert.equal(v.state, 'built');
+    const web = v.verdicts.find(x => x.id === 'min_web');
+    assert.equal(web.verdict, 'FAIL');
+    assert.ok(web.measured < 1e-6, 'overlapping cuts measure 0');
+    assert.match(web.detail, /features\[1\] hole_grid #\d to features\[[45]\] pocket: they overlap/);
+    assert.equal(v.meets_requirements, false, 'weight passes, the clash fails the version');
+    // A web that is there but too thin: a 3 mm hole 1 mm from the edge of a plate.
+    const thin = await st.propose(p.part_id, { base: { type: 'plate', size: [40, 30, 4] }, features: [{ type: 'hole', face: 'top', diameter: 3, at: [[17.5, 0]] }] });
+    const tw = thin.verdicts.find(x => x.id === 'min_web');
+    assert.equal(tw.verdict, 'FAIL');
+    assert.ok(Math.abs(tw.measured - 1.0) < 1e-6, `edge web ${tw.measured} (by hand 20 - 17.5 - 1.5 = 1.0)`);
+    assert.match(tw.detail, /to the outside: 1\.00 mm/);
+    // A blind pocket's floor counts: 4 mm plate, 3.5 mm deep pocket leaves 0.5 mm.
+    const floor = await st.propose(p.part_id, { base: { type: 'plate', size: [40, 30, 4] }, features: [{ type: 'pocket', face: 'top', size: [10, 10], depth: 3.5 }] });
+    const fw = floor.verdicts.find(x => x.id === 'min_web');
+    assert.ok(Math.abs(fw.measured - 0.5) < 1e-6, `floor ${fw.measured}`);
+    assert.match(fw.detail, /the floor under it/);
+    const outside = await st.propose(p.part_id, { base: { type: 'plate', size: [40, 30, 4] }, features: [{ type: 'hole', face: 'top', diameter: 3, at: [[60, 0]] }] });
+    assert.equal(outside.state, 'error');
+    assert.equal(outside.error.code, 'feature_outside_part');
+    const plain = await st.propose(p.part_id, { base: { type: 'plate', size: [40, 30, 4] } });
+    assert.equal(plain.verdicts.find(x => x.id === 'min_web').verdict, 'PASS', 'no cuts: nothing to clash');
+    assert.throws(() => st.start({ name: 'x', material: 'pla', requirements: [{ id: 'min_web', quantity: 'min_web_mm', op: '>=', value: 0.1 }] }), /built in/);
+    assert.equal(st.start({ name: 'y', material: 'pla', requirements: [{ id: 'w', quantity: 'mass_kg', op: '<=', value: 1 }] }).requirements.at(-1).value, 2.0, 'PLA default 2 mm');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

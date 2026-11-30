@@ -106,7 +106,7 @@ export function renderPartPage(part, { base, rerender }) {
     el('p', { class: 'pv-muted', text: part.material_data?.source ?? '' }),
     el('h3', { text: 'Requirements (fixed for this part)' }),
     el('ul', { class: 'pv-reqs', 'data-testid': 'part-requirements' }, (part.requirements ?? []).map(r =>
-      el('li', { text: `${r.id}: ${r.quantity} ${r.op === 'between' ? `between ${r.value[0]} and ${r.value[1]}` : `${r.op} ${r.value}`}` }))),
+      el('li', { text: r.builtin ? `${r.id}: cuts may not overlap; thinnest wall >= ${r.value} mm (built in)` : `${r.id}: ${r.quantity} ${r.op === 'between' ? `between ${r.value[0]} and ${r.value[1]}` : `${r.op} ${r.value}`}` }))),
     el('h3', { text: 'Not checked yet' }),
     el('p', { class: 'pv-muted', text: 'Strength under load, machinability, fits and tolerances.' }),
   ]);
@@ -128,12 +128,12 @@ export function renderPartPage(part, { base, rerender }) {
 
   const verdicts = shownV ? el('table', { class: 'kv-table pv-verdicts', 'data-testid': 'part-verdicts' }, [
     el('thead', {}, [el('tr', {}, ['Requirement', 'Measured', 'Limit', 'Verdict'].map(h => el('th', { text: h })))]),
-    el('tbody', {}, shownV.verdicts.map(v => el('tr', {}, [
+    el('tbody', {}, shownV.verdicts.flatMap(v => [el('tr', {}, [
       el('td', { text: v.id }),
       el('td', { text: v.measured === undefined ? '—' : v.quantity === 'mass_kg' ? fmtMass(v.measured) : fmtNum(v.measured, v.unit) }),
       el('td', { text: v.quantity === 'mass_kg' ? massLimit(v.limit) : v.limit }),
       el('td', {}, [chip(v.verdict)]),
-    ]))),
+    ]), v.detail ? el('tr', { class: 'pv-detail' }, [el('td', { colspan: '4', 'data-testid': `part-detail-${v.id}`, text: v.detail })]) : null].filter(Boolean))),
   ]) : null;
 
   const versions = el('ol', { class: 'pv-versions', 'data-testid': 'part-versions' }, history.slice().reverse().map(v =>

@@ -29,25 +29,33 @@ export const GRAMMAR_VERSION = 1;
  * used today.
  */
 export const MATERIALS = {
-  al6061_t6: { name: 'Aluminium 6061-T6', density_kg_m3: 2700, yield_mpa: 276, youngs_gpa: 68.9, machining: 'cnc',
+  al6061_t6: { name: 'Aluminium 6061-T6', density_kg_m3: 2700, yield_mpa: 276, youngs_gpa: 68.9, machining: 'cnc', min_web_mm: 1.5,
     source: 'typical value, MatWeb 6061-T6 data sheet; confirm with the supplier certificate' },
-  al7075_t6: { name: 'Aluminium 7075-T6', density_kg_m3: 2810, yield_mpa: 503, youngs_gpa: 71.7, machining: 'cnc',
+  al7075_t6: { name: 'Aluminium 7075-T6', density_kg_m3: 2810, yield_mpa: 503, youngs_gpa: 71.7, machining: 'cnc', min_web_mm: 1.5,
     source: 'typical value, MatWeb 7075-T6 data sheet; confirm with the supplier certificate' },
-  steel_1018: { name: 'Steel 1018 (cold drawn)', density_kg_m3: 7870, yield_mpa: 370, youngs_gpa: 205, machining: 'cnc',
+  steel_1018: { name: 'Steel 1018 (cold drawn)', density_kg_m3: 7870, yield_mpa: 370, youngs_gpa: 205, machining: 'cnc', min_web_mm: 1.5,
     source: 'typical value, MatWeb AISI 1018 cold-drawn data sheet; confirm with the supplier certificate' },
-  stainless_304: { name: 'Stainless steel 304', density_kg_m3: 8000, yield_mpa: 215, youngs_gpa: 193, machining: 'cnc',
+  stainless_304: { name: 'Stainless steel 304', density_kg_m3: 8000, yield_mpa: 215, youngs_gpa: 193, machining: 'cnc', min_web_mm: 1.5,
     source: 'typical value, MatWeb AISI 304 annealed data sheet; confirm with the supplier certificate' },
-  pla: { name: 'PLA (3D printed, 100% infill)', density_kg_m3: 1240, yield_mpa: 50, youngs_gpa: 3.5, machining: 'print',
+  pla: { name: 'PLA (3D printed, 100% infill)', density_kg_m3: 1240, yield_mpa: 50, youngs_gpa: 3.5, machining: 'print', min_web_mm: 2.0,
     source: 'typical value for solid PLA; printed parts are weaker and anisotropic, and infill lowers mass' },
 };
 
 /** What a requirement may measure, and how to read it from a built version. */
+/**
+ * The thinnest wall Kinux accepts between cuts, and between a cut and the outside, unless the person sets
+ * another when starting the part. A rule of thumb, not a standard: about 1.5 mm keeps a CNC-machined metal web
+ * from deflecting under the cutter; 2 mm is about five perimeters of a 0.4 mm 3D-printer nozzle.
+ */
+export const MIN_WEB_SOURCE = 'Kinux default rule of thumb (1.5 mm machined metal, 2 mm 3D-printed PLA); set your own with min_web_mm';
+
 export const QUANTITIES = {
   mass_kg: { unit: 'kg', read: v => v.mass_kg },
   volume_mm3: { unit: 'mm³', read: v => v.props?.volume_mm3 },
   size_x_mm: { unit: 'mm', read: v => v.props?.bbox_mm?.size?.[0] },
   size_y_mm: { unit: 'mm', read: v => v.props?.bbox_mm?.size?.[1] },
   size_z_mm: { unit: 'mm', read: v => v.props?.bbox_mm?.size?.[2] },
+  min_web_mm: { unit: 'mm', read: v => v.props?.webs?.min_mm },
 };
 
 const BASES = {
@@ -109,11 +117,19 @@ export function judge(req, version) {
   const q = QUANTITIES[req.quantity];
   const limit = req.op === 'between' ? `${req.value[0]} .. ${req.value[1]} ${q.unit}` : `${req.op} ${req.value} ${q.unit}`;
   if (version.state !== 'built') return { id: req.id, quantity: req.quantity, limit, verdict: 'ERROR', reason: 'the part did not build' };
+  if (req.quantity === 'min_web_mm' && version.props?.webs?.cuts === 0) {
+    return { id: req.id, quantity: req.quantity, limit, verdict: 'PASS', detail: 'no holes, slots or pockets: nothing to clash' };
+  }
   const m = q.read(version);
   if (typeof m !== 'number' || !Number.isFinite(m)) return { id: req.id, quantity: req.quantity, limit, verdict: 'NOT_CHECKED', reason: 'not measured for this version' };
   const ok = req.op === '<=' ? m <= req.value : req.op === '>=' ? m >= req.value : m >= req.value[0] && m <= req.value[1];
   const margin = req.op === '<=' ? req.value - m : req.op === '>=' ? m - req.value : Math.min(m - req.value[0], req.value[1] - m);
-  return { id: req.id, quantity: req.quantity, measured: m, unit: q.unit, limit, verdict: ok ? 'PASS' : 'FAIL', margin };
+  const out = { id: req.id, quantity: req.quantity, measured: m, unit: q.unit, limit, verdict: ok ? 'PASS' : 'FAIL', margin };
+  if (req.quantity === 'min_web_mm') {
+    const thin = (version.props?.webs?.thinnest ?? []).filter(t => !ok ? t.web_mm < (req.op === 'between' ? req.value[0] : req.value) : true).slice(0, ok ? 1 : 4);
+    out.detail = thin.map(t => `${t.between[0]} to ${t.between[1] === 'edge' ? 'the outside' : t.between[1] === 'floor' ? 'the floor under it' : t.between[1]}: ${t.web_mm < 1e-3 ? 'they overlap' : `${t.web_mm.toFixed(2)} mm`}`).join('; ');
+  }
+  return out;
 }
 
 /** The Python that has build123d: KINUX_PYTHON, else the repo's .venv, else python3. */
@@ -174,11 +190,16 @@ export function createPartStudio(dir, { python, onChange = () => {}, display = f
     get latest() { return latest; },
     get parts() { return parts; },
 
-    start({ name, purpose = '', material, requirements }) {
+    start({ name, purpose = '', material, requirements, min_web_mm }) {
       if (typeof name !== 'string' || !name.trim() || name.length > 100) throw Object.assign(new Error('name is required (at most 100 characters)'), { code: 'bad_name' });
       if (!MATERIALS[material]) throw Object.assign(new Error(`material must be one of ${Object.keys(MATERIALS).join(', ')}`), { code: 'bad_material' });
       const errs = validateRequirements(requirements);
+      if ((requirements ?? []).some(r => r?.id === 'min_web' || r?.quantity === 'min_web_mm')) errs.push('min_web is built in; set its value with min_web_mm');
+      if (min_web_mm !== undefined && !(typeof min_web_mm === 'number' && min_web_mm >= 0.3 && min_web_mm <= 50)) errs.push('min_web_mm must be a number from 0.3 to 50');
       if (errs.length) throw Object.assign(new Error(errs.join('; ')), { code: 'bad_requirements' });
+      // Every part gets the web check: cuts may not overlap or leave walls thinner than this. Fixed like the rest.
+      requirements = [...requirements, { id: 'min_web', quantity: 'min_web_mm', op: '>=', value: min_web_mm ?? MATERIALS[material].min_web_mm,
+        builtin: true, source: min_web_mm === undefined ? MIN_WEB_SOURCE : 'set by the person' }];
       const id = `p${randomBytes(4).toString('hex')}`;
       const p = { id, name: name.trim(), purpose: String(purpose).slice(0, 1000), material, requirements: JSON.parse(JSON.stringify(requirements)),
         versions: [], dir: join(dir, id), started: new Date().toISOString() };
@@ -262,6 +283,8 @@ export function partBrief() {
     face_coordinates: 'x and y on a face are measured from the face centre: on top/base, +x is +X and +y is +Y; on front and wall, +x is +X and +y is up.',
     materials: Object.fromEntries(Object.entries(MATERIALS).map(([k, m]) => [k, { name: m.name, density_kg_m3: m.density_kg_m3, source: m.source }])),
     quantities: Object.fromEntries(Object.entries(QUANTITIES).map(([k, q]) => [k, q.unit])),
+    checked: ['mass (kernel volume x material density)', 'size per axis', 'volume',
+      'min_web (built in): every hole, slot and pocket must leave at least min_web_mm of material to every other cut, to the outside, and under a blind cut; overlapping cuts fail. A cut that removes no material is refused.'],
     not_checked_yet: ['strength under load (CalculiX stress check: next)', 'machinability for 3-axis CNC (next)', 'tolerances and fits'],
     example: {
       base: { type: 'l_bracket', width: 60, base_depth: 50, wall_height: 55, thickness: 5 },

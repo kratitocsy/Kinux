@@ -10,8 +10,9 @@ The person asked for: $ARGUMENTS
 1. Call mcp__plugin_kinux_part__kinux_part_brief and read the grammar, faces, materials and the example.
 2. If anything needed is missing, ask briefly: purpose and load, size limits, mass limit, material, and how it
    will be made (CNC or 3D print). Turn the answers into requirements the grammar can check (mass_kg,
-   size_x_mm / size_y_mm / size_z_mm, volume_mm3). Say plainly which needs cannot be checked yet (strength
-   under load, machinability, fits and tolerances).
+   size_x_mm / size_y_mm / size_z_mm, volume_mm3). Kinux adds min_web to every part: cuts may not overlap or
+   leave a wall thinner than 1.5 mm in metal, 2 mm in PLA (pass min_web_mm if the person wants another value).
+   Say plainly which needs cannot be checked yet (strength under load, machinability, fits and tolerances).
 3. Call mcp__plugin_kinux_part__kinux_start_part once with the name, purpose, material and requirements.
    Then call mcp__plugin_kinux_part__kinux_open_viewer and give the person the link: they watch each version
    appear in 3D there.

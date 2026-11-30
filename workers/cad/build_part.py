@@ -80,7 +80,7 @@ def main():
         pass
 
     try:
-        part, planes = build(bd, spec)
+        part, planes, web = build(bd, spec)
     except SpecError as e:
         fail(e.code, str(e))
     except Exception as e:  # noqa: BLE001 - the kernel refused the geometry (e.g. a fillet too large)
@@ -116,6 +116,7 @@ def main():
         "centre_of_volume_mm": [com.X, com.Y, com.Z],
         "topology": {"solids": len(solids), "faces": len(part.faces()), "edges": len(part.edges())},
         "faces_available": sorted(planes.keys()),
+        "webs": web,
         "files": {"step": "part.step", "glb": "part.glb", "stl": "part.stl"},
         "sha256": {"step_normalized": sha(f"{out}/part.step", True), "glb": sha(f"{out}/part.glb"), "stl": sha(f"{out}/part.stl")},
         "tool_versions": {"build123d": getattr(build123d, "__version__", "?"), "ocp": getattr(OCP, "__version__", "?"),
@@ -168,6 +169,57 @@ def base_shape(bd, base):
     raise SpecError("bad_base", f'base.type must be plate, block, cylinder or l_bracket, not "{kind}"')
 
 
+def webs(bd, base, tools):
+    """The material left between cuts, measured by the kernel (BRepExtrema through build123d distance_to).
+
+    Each cut is intersected with the base solid first, so only the material it really removes counts (a
+    through-hole's tool runs 2 m past the part; outside the part it touches nothing). Measured:
+      - between every two cuts (0 = they overlap, e.g. a pocket clipping a screw hole);
+      - between a cut and the base's outside faces, except the faces the cut runs along (the face it is on,
+        and for a through-cut the opposite face too);
+      - for a blind cut, the floor left under it (to the opposite face).
+    A cut that removes no material is refused: it lies outside the part. Webs are measured before fillets
+    and chamfers, which only round outside edges.
+    """
+    removed = []
+    for label, tool, normal, through in tools:
+        inside = tool & base
+        vol = inside.volume if inside is not None else 0.0
+        if vol < 1e-6:
+            raise SpecError("feature_outside_part", f"{label} removes no material: it lies outside the part")
+        removed.append((label, inside, normal, through))
+    faces = []
+    for f in base.faces():
+        try:
+            n = f.normal_at(f.center())
+        except Exception:  # noqa: BLE001 - a face without a usable normal: treat it as a side face
+            n = None
+        faces.append((f, n))
+    found = []
+    for label, inside, normal, through in removed:
+        for f, n in faces:
+            dot = None if n is None or f.geom_type != bd.GeomType.PLANE else n.dot(normal)
+            if dot is not None and dot > 0.99:
+                continue  # the face the cut enters from
+            if dot is not None and dot < -0.99 and through:
+                continue  # the face a through-cut leaves by
+            kind = "floor" if dot is not None and dot < -0.99 else "edge"
+            found.append({"between": [label, kind], "web_mm": inside.distance_to(f)})
+    edge_min = min((x["web_mm"] for x in found), default=float("inf"))
+    for a in range(len(removed)):
+        for b in range(a + 1, len(removed)):
+            la, sa = removed[a][0], removed[a][1]
+            lb, sb = removed[b][0], removed[b][1]
+            ba, bb = sa.bounding_box(), sb.bounding_box()
+            gap = max(ba.min.X - bb.max.X, bb.min.X - ba.max.X, ba.min.Y - bb.max.Y, bb.min.Y - ba.max.Y,
+                      ba.min.Z - bb.max.Z, bb.min.Z - ba.max.Z, 0.0)
+            if gap > edge_min and gap > 10.0:
+                continue  # their boxes are further apart than the thinnest web already found
+            found.append({"between": [la, lb], "web_mm": sa.distance_to(sb)})
+    found.sort(key=lambda x: x["web_mm"])
+    return {"cuts": len(removed), "min_mm": found[0]["web_mm"] if found else None, "thinnest": found[:6]}
+
+
 def build(bd, spec):
     if not isinstance(spec, dict):
         raise SpecError("bad_spec", "the spec must be a JSON object")
@@ -212,6 +264,7 @@ def build(bd, spec):
         raise AssertionError(kind)
 
     holes = 0
+    tools = []  # (label, cutting solid, feature normal, through?) for the web check (webs())
     with bd.BuildPart() as bp:
         bd.add(part) if not hasattr(bd, 'insert') else bd.insert(part)
         for i, feat in enumerate(features):
@@ -228,6 +281,14 @@ def build(bd, spec):
                     raise SpecError("too_many_holes", f"more than {MAX_HOLES} holes")
                 pl = plane_of(feat, i)
                 cb = feat.get("counterbore")
+                for k, (x, y) in enumerate(pts):
+                    loc = pl * bd.Location((x, y, 0))
+                    length = LIMIT_MM if depth is None else depth
+                    # Mode.PRIVATE: inside a builder, a bare Cylinder would be ADDED to the part.
+                    tool = loc * bd.Cylinder(d / 2, length, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX), mode=bd.Mode.PRIVATE)
+                    if isinstance(cb, dict) and isinstance(cb.get("diameter"), (int, float)) and isinstance(cb.get("depth"), (int, float)):
+                        tool = tool + loc * bd.Cylinder(cb["diameter"] / 2, cb["depth"], align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX), mode=bd.Mode.PRIVATE)
+                    tools.append((f"features[{i}] {kind}" + (f" #{k + 1}" if len(pts) > 1 else ""), tool, pl.z_dir, depth is None))
                 with bd.Locations(*[pl * bd.Location((x, y, 0)) for x, y in pts]):
                     if cb is not None:
                         if not isinstance(cb, dict):
@@ -258,10 +319,12 @@ def build(bd, spec):
                     bd.extrude(amount=num(feat.get("height"), f"features[{i}].height"))
                 else:
                     depth = feat.get("depth")
-                    if depth in (None, "through"):
-                        bd.extrude(amount=LIMIT_MM, dir=-pl.z_dir, mode=bd.Mode.SUBTRACT)
-                    else:
-                        bd.extrude(amount=num(depth, f"features[{i}].depth"), dir=-pl.z_dir, mode=bd.Mode.SUBTRACT)
+                    through = depth in (None, "through")
+                    amount = LIMIT_MM if through else num(depth, f"features[{i}].depth")
+                    sketch = bp.pending_faces[-1] if bp.pending_faces else None
+                    if sketch is not None:
+                        tools.append((f"features[{i}] {kind}", bd.extrude(sketch, amount=amount, dir=-pl.z_dir, mode=bd.Mode.PRIVATE), pl.z_dir, through))
+                    bd.extrude(amount=amount, dir=-pl.z_dir, mode=bd.Mode.SUBTRACT)
             elif kind in ("fillet", "chamfer"):
                 which = feat.get("edges", "vertical")
                 edges = bp.edges()
@@ -292,7 +355,7 @@ def build(bd, spec):
                     bd.chamfer(edges, length=num(feat.get("length"), f"features[{i}].length"))
             else:
                 raise SpecError("bad_feature", f'features[{i}].type "{kind}" is not in the grammar')
-    return bp.part, planes
+    return bp.part, planes, webs(bd, part, tools)
 
 
 if __name__ == "__main__":

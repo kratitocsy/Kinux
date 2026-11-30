@@ -202,11 +202,11 @@ export const PART_CONTRACT = [
 const PART_ID = { type: 'string', pattern: '^p[0-9a-f]{8}$' };
 export const PART_TOOLS = [
   { name: 'kinux_part_brief', description: 'The part grammar (bases, features, faces, coordinates), the materials with their densities and sources, the quantities a requirement can measure, what is not checked yet, and a worked example. Read it before designing.', inputSchema: NO_ARGS },
-  { name: 'kinux_start_part', description: 'Start a part with the person\'s requirements, which are then FIXED for it. requirements: [{ id, quantity (mass_kg | volume_mm3 | size_x_mm | size_y_mm | size_z_mm), op (<= | >= | between), value (number, or [low, high] for between) }]. Returns the part id.',
+  { name: 'kinux_start_part', description: 'Start a part with the person\'s requirements, which are then FIXED for it. requirements: [{ id, quantity (mass_kg | volume_mm3 | size_x_mm | size_y_mm | size_z_mm), op (<= | >= | between), value (number, or [low, high] for between) }]. Kinux adds min_web (cuts may not overlap or leave a wall thinner than min_web_mm: 1.5 mm machined metal, 2 mm PLA by default). Returns the part id.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       name: { type: 'string', maxLength: 100 }, purpose: { type: 'string', maxLength: 1000 },
       material: { type: 'string', enum: ['al6061_t6', 'al7075_t6', 'steel_1018', 'stainless_304', 'pla'] },
-      requirements: { type: 'array', 'x-kinux-structured': true } } } },
+      requirements: { type: 'array', 'x-kinux-structured': true }, min_web_mm: { type: 'number', minimum: 0.3, maximum: 50 } } } },
   { name: 'kinux_propose_part', description: 'Propose one version of the part: geometry = { base, features } in the part grammar, and a note saying what changed and why. Kinux builds it (a few seconds), measures it and judges every requirement: PASS, FAIL, NOT_CHECKED or ERROR (with the kernel\'s reason). The version appears in the viewer.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       part_id: PART_ID, geometry: { type: 'object', 'x-kinux-structured': true }, note: { type: 'string', maxLength: 500 } } } },
