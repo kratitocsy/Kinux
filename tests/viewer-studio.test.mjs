@@ -133,3 +133,23 @@ test('browser: the studio shows the conversation, the solved field with its call
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('browser: a netlist-only run (no board) says it has no parts model, instead of loading forever', async t => {
+  if (!browser) { t.skip(skipReason); return; }
+  const ex = join(ROOT, 'examples', 'phase-leg-support');
+  const cirOut = join(dir, 'cir-out');
+  const r = spawnSync(process.execPath, [join(ROOT, 'engine/cli.mjs'), 'verify', join(ex, 'phase-leg-support.cir'),
+    '--checks', join(ex, 'checks-weak.md'), '--out', cirOut, '--threshold', '0', '--no-queue', '--quiet'], { encoding: 'utf8', timeout: 300_000 });
+  assert.equal(r.status, 0, r.stderr);
+  cpSync(cirOut, join(dir, 'runs', 'r0123cdef'), { recursive: true });
+  const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(srv.viewerUrl('r0123cdef'));
+  await page.click('[data-testid=studio-tab-data]');
+  await page.waitForSelector('[data-testid=data-parts-none]');
+  assert.match(await page.textContent('[data-testid=data-parts-none]'), /No parts model in this run/);
+  assert.doesNotMatch(await page.textContent('body'), /Loading design-model\.json/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

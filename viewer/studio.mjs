@@ -493,7 +493,10 @@ const table = (head, rows, attrs = {}) => el('table', { class: 'kv-table', ...at
 const verdictChip = (v, label = v) => el('span', { class: `kv-tag tone-${v === 'PASS' || v === 'killed' ? 'good' : v === 'FAIL' || v === 'survived' ? 'bad' : 'warn'}`, text: label });
 
 function dataView(state, ctx, field, shown) {
-  const design = ctx.artifactUrl ? loaded(ctx.artifactUrl({ uri: 'design-model.json', sha256: '' }), ctx) : undefined;
+  const designUrl = ctx.artifactUrl ? ctx.artifactUrl({ uri: 'design-model.json', sha256: '' }) : null;
+  const design = loaded(designUrl, ctx);
+  // A netlist-only run has no design model; the fetch 404s. Say so rather than "loading" forever.
+  const noDesign = !designUrl || Boolean(fetchFile(designUrl).error);
   const order = (state.mutantOrder ?? []).slice(0, shown);
   const caughtBy = new Map();
   for (const id of order) for (const tid of state.mutants[id].killed_by) caughtBy.set(tid, (caughtBy.get(tid) ?? 0) + 1);
@@ -520,9 +523,11 @@ function dataView(state, ctx, field, shown) {
     return [p.ref, p.value_raw, p.status === 'modelled' ? 'modelled' : `${p.status}${p.reason_code ? ` (${p.reason_code})` : ''}`, p.detail,
       pw ? fmtW(pw.watts) : '—', pk ? `${pk.peak_c.toFixed(2)}°C` : '—', f ? `${f.k} caught, ${f.s} missed${f.o ? `, ${f.o} n/c` : ''}` : '—'];
   });
-  secs.push(el('h3', { text: `Parts (${partRows.length || 'loading…'})` }),
+  secs.push(el('h3', { text: `Parts (${partRows.length || (noDesign || design ? 'none' : 'loading…')})` }),
     partRows.length ? table(['Part', 'Value', 'Status', 'How it is simulated', 'Power', 'Peak temp', 'Faults'], partRows, { 'data-testid': 'data-parts' })
-      : el('p', { class: 'kv-muted', text: design === undefined ? 'Loading design-model.json…' : 'No design model in this run.' }));
+      : el('p', { class: 'kv-muted', 'data-testid': 'data-parts-none', text: noDesign
+        ? 'No parts model in this run. A SPICE netlist (.cir) has no board or parts list; run a KiCad design to see its parts, 3D board and heat.'
+        : design ? 'No design model in this run.' : 'Loading design-model.json…' }));
 
   const faultRows = order.map((id, i) => {
     const m = state.mutants[id];
