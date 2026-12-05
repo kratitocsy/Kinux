@@ -2,6 +2,35 @@
 
 Set by the founders on 2026-12-05. Every feature is judged by whether it moves Kinux toward this.
 
+> **Anyone, not only engineers, can tell AI agents what machine they want, in their own words. The agents
+> build it from libraries of existing machines and parts where they can, and design new parts one by one
+> where they must. Kinux checks every part, then every assembly, then the whole machine, deterministically,
+> and shows the person exactly what meets their needs and what does not, before anything is built.**
+
+### What that means, step by step
+
+1. **Say it.** A person describes what they want ("a shelf bracket that holds 20 kg", "a small robot arm
+   that sorts parcels", "a stand for my 3D printer"). No CAD or engineering knowledge needed.
+2. **Pin it down.** Agents turn the words into fixed, checkable requirements: loads, sizes, weight, budget,
+   environment. They ask the person when something is missing, and show the requirements back in plain
+   words. The person approves them; after that, agents may change the design, never the requirements.
+3. **Reuse first.** Agents look in libraries (open-source first) for an existing machine or template close
+   to the request, and for off-the-shelf parts: motors, bearings, fasteners, boards. Each library entry
+   carries its own verified data and its sources.
+4. **Design the rest.** What the libraries do not have, agents design part by part.
+5. **Kinux decides.** Every part, interface, assembly and the whole machine is checked deterministically
+   on the test ladder below. Agents propose; only the checks say pass. A check that cannot run says
+   NOT_CHECKED, never pass.
+6. **See it.** The person watches it take shape in 3D, with each requirement marked pass or fail in plain
+   words, and the reason when it fails.
+7. **Build it.** Out come files a factory or a CNC shop can make, a parts list, and a receipt anyone can
+   replay.
+
+The hard part is not only the physics: it is step 2, turning what a person means into requirements a
+solver can check. Kinux treats that as a first-class step, never something guessed silently.
+
+The engineering form of the same goal:
+
 > **A whole machine is tested deterministically, the way software is: every part on its own, then every
 > assembly as designed, using parts from libraries (open-source first) that carry their own verified
 > data, until the complete machine is shown to meet its requirements, or shown exactly where it does not.**
@@ -53,6 +82,17 @@ pass.
 | Chaotic dynamics (some robot motions) | Tiny differences grow | Judge statistics over seeded runs, report spread (Tier C), never a single trajectory |
 | Library data quality | Datasheets give typical values; some vendor models are under NDA | Provenance on every value, guard bands, and NOT_CHECKED for parts without a usable model |
 | Cost of simulating a whole machine | Combinatorial | The ladder: verify parts once, cache by hash, test assemblies on verified parts |
+
+## Where Kinux is on this today
+
+| Step | Today |
+|---|---|
+| Say it, pin it down | `/kinux-make` for single parts: the agent writes fixed requirements and a load case from a description |
+| Reuse first | Not yet: no machine or template library (the Kinux Hub), no off-the-shelf part library |
+| Design the rest | Single mechanical parts (brackets, plates, mounts); circuits from SPICE or KiCad |
+| Kinux decides | Rung 1: mass, size, walls between cuts, strength (CalculiX). Machinability next |
+| See it | Live 3D view of each version with pass/fail per requirement |
+| Build it | STEP and STL out; no receipt yet |
 
 ## Libraries, open-source first
 
